@@ -3,7 +3,596 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>揪局 — 完整流程原型</title>
+<title>揪局 — 完整流程原型（Leaflet 測試版）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js">
+// ===== 個人資訊修正與設定（新增）=====
+profile.avatarEmoji = profile.avatarEmoji || '🙂';
+profile.avatarImg = profile.avatarImg || '';
+profile.bio = profile.bio || '';
+profile.area = profile.area || '';
+let appSettings = { notif:'開', privacy:'所有人', location:'使用時允許' };
+function saveAll(){ try{ localStorage.setItem('jiuju_profile',JSON.stringify(profile)); localStorage.setItem('jiuju_titles',JSON.stringify(earnedTitles)); localStorage.setItem('jiuju_displayTitle',displayedTitleId||''); localStorage.setItem('jiuju_history',JSON.stringify(profileHistory)); localStorage.setItem('jiuju_settings',JSON.stringify(appSettings)); }catch(e){} }
+function loadAll(){ try{
+  const p=JSON.parse(localStorage.getItem('jiuju_profile')||'null'); if(p) profile=Object.assign(profile,p);
+  const t=JSON.parse(localStorage.getItem('jiuju_titles')||'null'); if(t) earnedTitles=t;
+  const d=localStorage.getItem('jiuju_displayTitle'); if(d) displayedTitleId=d;
+  const hist=JSON.parse(localStorage.getItem('jiuju_history')||'null'); if(hist&&hist.length) profileHistory=hist;
+  const s=JSON.parse(localStorage.getItem('jiuju_settings')||'null'); if(s) appSettings=Object.assign(appSettings,s);
+}catch(e){} }
+function avatarHTML(){ return profile.avatarImg ? `<img src="${profile.avatarImg}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : (profile.avatarEmoji||'🙂'); }
+const _openMyProfile=openMyProfile;
+openMyProfile=function(){ _openMyProfile(); document.getElementById('mpAvatar').innerHTML=avatarHTML(); document.getElementById('mpBio').textContent=[profile.bio,profile.area?('📍 '+profile.area):''].filter(Boolean).join('　'); };
+let profileEditState=null;
+function openEditProfile(){
+  profileEditState=JSON.parse(JSON.stringify(profile));
+  document.getElementById('editNickInput').value=profile.nickname||'';
+  document.getElementById('editBioInput').value=profile.bio||'';
+  document.getElementById('editAreaInput').value=profile.area||'';
+  renderEditAvatar(); renderAvatarEmojis(); renderEditSports(); checkEditValid();
+  goTo('s-editprofile');
+}
+function renderEditAvatar(){ document.getElementById('editAvatarPreview').innerHTML=profileEditState.avatarImg?`<img src="${profileEditState.avatarImg}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`:(profileEditState.avatarEmoji||'🙂'); }
+function renderAvatarEmojis(){
+  const wrap=document.getElementById('avatarEmojiWrap'); wrap.innerHTML='';
+  ['🙂','😎','🏀','⚽','🏸','🏃','🐯','🦊','🐼','🔥'].forEach(e=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.avatarEmoji===e&&!profileEditState.avatarImg?' selected':''); c.textContent=e;
+    c.onclick=()=>{profileEditState.avatarEmoji=e; profileEditState.avatarImg=''; renderEditAvatar(); renderAvatarEmojis();};
+    wrap.appendChild(c);
+  });
+}
+function renderEditSports(){
+  const wrap=document.getElementById('editSportChips'); wrap.innerHTML='';
+  SPORTS.forEach(s=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.sports.includes(s.key)?' selected':''); c.textContent=`${s.emoji} ${s.name}`;
+    c.onclick=()=>{ if(profileEditState.sports.includes(s.key)) profileEditState.sports=profileEditState.sports.filter(k=>k!==s.key); else profileEditState.sports.push(s.key); renderEditSports(); checkEditValid(); };
+    wrap.appendChild(c);
+  });
+}
+function checkEditValid(){
+  const nick=document.getElementById('editNickInput').value.trim();
+  const ok=nick.length>=2&&nick.length<=12&&profileEditState.sports.length>0;
+  document.getElementById('btnSaveProfile').disabled=!ok;
+  document.getElementById('nickHint').textContent=nick.length&&nick.length<2?'暱稱至少 2 個字':(profileEditState.sports.length?'':'至少選一項運動');
+}
+document.getElementById('editNickInput').addEventListener('input',checkEditValid);
+document.getElementById('avatarUpload').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  if(f.size>1500000){toast('圖片太大，請選 1.5MB 以下');return;}
+  const r=new FileReader(); r.onload=()=>{profileEditState.avatarImg=r.result; renderEditAvatar(); renderAvatarEmojis();}; r.readAsDataURL(f);
+});
+document.getElementById('btnSaveProfile').onclick=()=>{
+  profile.nickname=document.getElementById('editNickInput').value.trim();
+  profile.bio=document.getElementById('editBioInput').value.trim();
+  profile.area=document.getElementById('editAreaInput').value.trim();
+  profile.sports=profileEditState.sports; profile.avatarEmoji=profileEditState.avatarEmoji; profile.avatarImg=profileEditState.avatarImg;
+  saveAll(); toast('個人資訊已更新 ✅'); openMyProfile();
+};
+document.getElementById('btnCancelEdit').onclick=()=>openMyProfile();
+document.getElementById('backFromEdit').onclick=()=>openMyProfile();
+document.getElementById('btnEditProfile').onclick=openEditProfile;
+function renderSettingChips(id,options,key){
+  const wrap=document.getElementById(id); wrap.innerHTML='';
+  options.forEach(o=>{ const c=document.createElement('div'); c.className='chip'+(appSettings[key]===o?' selected':''); c.textContent=o;
+    c.onclick=()=>{appSettings[key]=o; saveAll(); renderSettings(); toast('設定已儲存');}; wrap.appendChild(c); });
+}
+function renderSettings(){ renderSettingChips('notifChips',['開','關'],'notif'); renderSettingChips('privacyChips',['所有人','同房成員','只有自己'],'privacy'); renderSettingChips('locationChips',['使用時允許','永遠允許','不允許'],'location'); }
+function openSettings(){ renderSettings(); goTo('s-settings'); }
+document.getElementById('btnOpenSettings').onclick=openSettings;
+document.getElementById('settingsFromLobby').onclick=openSettings;
+document.getElementById('settingsFromMap').onclick=openSettings;
+document.getElementById('backFromSettings').onclick=()=>openMyProfile();
+document.getElementById('btnLogout').onclick=()=>{ saveAll(); toast('已登出'); goTo('s-login'); };
+document.getElementById('btnDeleteAccount').onclick=()=>{
+  if(!confirm('確定要刪除帳號與所有資料嗎？此動作無法復原。')) return;
+  ['jiuju_profile','jiuju_titles','jiuju_displayTitle','jiuju_history','jiuju_settings'].forEach(k=>localStorage.removeItem(k));
+  profile={nickname:'',sports:[],avatarEmoji:'🙂',avatarImg:'',bio:'',area:''}; earnedTitles={}; displayedTitleId=null; profileHistory=[];
+  toast('帳號與資料已刪除'); goTo('s-login');
+};
+// 首次設定完成也存檔
+const _finish=document.getElementById('btnFinishProfile').onclick;
+document.getElementById('btnFinishProfile').onclick=()=>{ _finish(); saveAll(); };
+// 啟動時載入已儲存資料
+loadAll();
+if(profile.nickname){ toast(`歡迎回來，${profile.nickname} 👋`); goTo('s-sportpick'); renderSportGrid(); }
+
+// ===== 個人檔案快捷鍵 + 暱稱修改次數（新增）=====
+profile.nickChangesUsed = profile.nickChangesUsed || 0;   // 已用掉的免費修改次數（首次免費 1 次）
+profile.nickCredits = profile.nickCredits || 0;           // 看廣告獲得的額外次數
+function nickChangesLeft(){ return Math.max(0, 1 - profile.nickChangesUsed) + profile.nickCredits; }
+const shortcut=document.getElementById('profileShortcut');
+function refreshShortcut(){
+  const active=document.querySelector('.screen.active');
+  const hide=!active||['s-login','s-profile'].includes(active.id)||!profile.nickname;
+  shortcut.style.display=hide?'none':'flex';
+  if(!hide) shortcut.innerHTML=avatarHTML();
+}
+shortcut.onclick=()=>openMyProfile();
+const _goTo=goTo;
+goTo=function(id){ _goTo(id); refreshShortcut(); };
+setInterval(refreshShortcut,800); refreshShortcut();
+
+function renderNickChangeInfo(){
+  const left=nickChangesLeft();
+  const info=document.getElementById('nickChangeInfo');
+  const adBtn=document.getElementById('btnWatchAd');
+  const nickInput=document.getElementById('editNickInput');
+  if(left>0){ info.textContent=`暱稱還可修改 ${left} 次（首次免費，之後看廣告增加次數）`; adBtn.style.display='none'; nickInput.disabled=false; }
+  else{ info.textContent='暱稱修改次數已用完，看廣告可再獲得 1 次'; adBtn.style.display='block'; nickInput.disabled=true; }
+}
+const _openEdit=openEditProfile;
+openEditProfile=function(){ _openEdit(); renderNickChangeInfo(); };
+document.getElementById('btnWatchAd').onclick=()=>{
+  const sheet=document.getElementById('sheet');
+  let sec=5;
+  sheet.innerHTML=`<div class="sheet-handle"></div><div style="text-align:center;padding:18px 6px;">
+    <div style="font-size:44px;">📺</div><div style="font-weight:700;margin:8px 0;">廣告播放中（示範）</div>
+    <div style="color:var(--muted);font-size:13px;">揪局 Pro：找球友不求人<br><span id="adCountdown">${sec}</span> 秒後可領取獎勵</div></div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const iv=setInterval(()=>{ sec--; const el=document.getElementById('adCountdown'); if(el) el.textContent=sec;
+    if(sec<=0){ clearInterval(iv);
+      sheet.innerHTML=`<div class="sheet-handle"></div><div style="text-align:center;padding:18px 6px;">
+        <div style="font-size:44px;">🎁</div><div style="font-weight:700;margin:8px 0;">已獲得 1 次暱稱修改機會</div>
+        <button class="btn btn-primary" id="claimAdReward">領取</button></div>`;
+      document.getElementById('claimAdReward').onclick=()=>{ profile.nickCredits++; saveAll(); document.getElementById('sheetOverlay').classList.remove('show'); renderNickChangeInfo(); toast('已增加 1 次暱稱修改機會 🎉'); };
+    } },1000);
+};
+// 儲存時扣除修改次數（有改暱稱才扣）
+const _saveProfile=document.getElementById('btnSaveProfile').onclick;
+document.getElementById('btnSaveProfile').onclick=()=>{
+  const newNick=document.getElementById('editNickInput').value.trim();
+  if(newNick!==profile.nickname){
+    if(nickChangesLeft()<=0){ toast('暱稱修改次數已用完，請先看廣告'); return; }
+    if(profile.nickChangesUsed<1) profile.nickChangesUsed++; else profile.nickCredits--;
+  }
+  _saveProfile(); saveAll(); refreshShortcut();
+};
+
+// ===== 好友系統（新增）=====
+const DEMO_USERS=[
+ {id:'u_akai',name:'阿凱',emoji:'🏀',bio:'週末固定打球，缺人找我',area:'高雄市三民區',sports:['籃球']},
+ {id:'u_leo',name:'Leo',emoji:'⚽',bio:'足球老鳥，歡迎挑戰',area:'高雄市左營區',sports:['足球','跑步']},
+ {id:'u_mia',name:'Mia',emoji:'🏸',bio:'羽球新手，請多指教',area:'高雄市鳳山區',sports:['羽球']},
+ {id:'u_chen',name:'小陳',emoji:'🏃',bio:'晨跑團團長',area:'高雄市鼓山區',sports:['跑步']},
+ {id:'u_yu',name:'阿宇',emoji:'🀄',bio:'桌遊咖，策略遊戲最愛',area:'高雄市前金區',sports:['桌遊/麻將']},
+];
+let friends=[], friendRequests=[], blockedUsers=[], dmThreads={}, currentDM=null;
+function saveFriends(){ try{ localStorage.setItem('jiuju_friends',JSON.stringify({friends,friendRequests,blockedUsers,dmThreads})); }catch(e){} }
+function loadFriends(){ try{ const d=JSON.parse(localStorage.getItem('jiuju_friends')||'null');
+  if(d){friends=d.friends||[];friendRequests=d.friendRequests||[];blockedUsers=d.blockedUsers||[];dmThreads=d.dmThreads||{};}
+  else{ friendRequests=[{from:DEMO_USERS[2],message:'嗨！上次在國民運動中心打羽球覺得你打得很好，可以加好友下次一起打嗎？',time:Date.now()}]; saveFriends(); }
+}catch(e){} }
+function userRow(u,actionsHTML){
+  return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);">
+    <div style="width:42px;height:42px;border-radius:50%;background:var(--card-raised);display:flex;align-items:center;justify-content:center;font-size:20px;">${u.emoji}</div>
+    <div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:14px;">${u.name}</div>
+    <div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${u.bio||''} · 📍${u.area||''}</div></div>
+    <div style="display:flex;gap:6px;">${actionsHTML}</div></div>`;
+}
+function smallBtn(label,onclick,primary){ return `<button class="btn ${primary?'btn-primary':'btn-ghost'}" style="width:auto;padding:7px 12px;font-size:12.5px;margin:0;" onclick="${onclick}">${label}</button>`; }
+function renderFriends(){
+  document.getElementById('reqCount').textContent=friendRequests.length?`（${friendRequests.length} 則待處理）`:'';
+  document.getElementById('friendReqBadge').textContent=friendRequests.length?`（${friendRequests.length} 則邀請）`:'';
+  const rq=document.getElementById('friendRequests');
+  rq.innerHTML=friendRequests.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">目前沒有好友邀請</div>';
+  friendRequests.forEach((r,i)=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(r.from,smallBtn('同意',`acceptRequest(${i})`,true)+smallBtn('拒絕',`rejectRequest(${i})`)+smallBtn('封鎖',`blockUser('${r.from.id}',${i})`))
+      +`<div style="background:var(--card-raised);border-radius:10px;padding:8px 12px;font-size:13px;margin:2px 0 8px 52px;">💬 ${r.message}</div>`;
+    rq.appendChild(div);
+  });
+  const fl=document.getElementById('friendList');
+  fl.innerHTML=friends.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">還沒有好友，搜尋暱稱加加看</div>';
+  friends.forEach(u=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,smallBtn('💬 私訊',`openDM('${u.id}')`,true)+smallBtn('檢舉',`openReportSheet('${u.id}','${u.name}')`)+smallBtn('封鎖',`blockUser('${u.id}')`));
+    fl.appendChild(div);
+  });
+  const bl=document.getElementById('blockedList');
+  bl.innerHTML=blockedUsers.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">沒有封鎖任何人</div>';
+  blockedUsers.forEach(u=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,smallBtn('解除封鎖',`unblockUser('${u.id}')`));
+    bl.appendChild(div);
+  });
+}
+function acceptRequest(i){ const r=friendRequests.splice(i,1)[0]; friends.push(r.from); saveFriends(); renderFriends(); toast(`已和 ${r.from.name} 成為好友 🎉`); }
+function rejectRequest(i){ const r=friendRequests.splice(i,1)[0]; saveFriends(); renderFriends(); toast(`已拒絕 ${r.from.name} 的邀請`); }
+function blockUser(id,reqIndex){
+  const u=DEMO_USERS.find(x=>x.id===id)||friends.find(x=>x.id===id); if(!u) return;
+  if(!confirm(`確定要封鎖 ${u.name} 嗎？封鎖後對方無法邀請你或傳訊息給你。`)) return;
+  friends=friends.filter(x=>x.id!==id);
+  if(reqIndex!=null) friendRequests.splice(reqIndex,1);
+  friendRequests=friendRequests.filter(r=>r.from.id!==id);
+  if(!blockedUsers.find(x=>x.id===id)) blockedUsers.push(u);
+  saveFriends(); renderFriends(); toast(`已封鎖 ${u.name} 🚫`);
+}
+function unblockUser(id){ blockedUsers=blockedUsers.filter(x=>x.id!==id); saveFriends(); renderFriends(); toast('已解除封鎖'); }
+document.getElementById('btnFriendSearch').onclick=()=>{
+  const q=document.getElementById('friendSearchInput').value.trim();
+  const box=document.getElementById('friendSearchResult'); box.innerHTML='';
+  if(!q){ toast('先輸入暱稱或 ID'); return; }
+  const found=DEMO_USERS.filter(u=>(u.name.includes(q)||u.id.includes(q))&&!blockedUsers.find(b=>b.id===u.id));
+  if(!found.length){ box.innerHTML='<div style="color:var(--muted);font-size:12.5px;">找不到這位使用者（示範資料可搜：阿凱、Leo、Mia、小陳、阿宇）</div>'; return; }
+  found.forEach(u=>{
+    const isFriend=friends.find(f=>f.id===u.id);
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,isFriend?smallBtn('💬 私訊',`openDM('${u.id}')`,true):smallBtn('＋ 加好友',`openInviteSheet('${u.id}')`,true));
+    box.appendChild(div);
+  });
+};
+function openInviteSheet(id){
+  const u=DEMO_USERS.find(x=>x.id===id);
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="text-align:center;font-size:40px;">${u.emoji}</div>
+    <div style="text-align:center;font-weight:700;font-size:16px;">邀請 ${u.name} 成為好友</div>
+    <div style="text-align:center;color:var(--muted);font-size:12.5px;margin:4px 0 12px;">${u.bio} · 📍${u.area}</div>
+    <div class="field-label">打一句話介紹自己（必填，對方會看到）</div>
+    <input type="text" id="inviteMsg" maxlength="60" placeholder="例如：嗨，我也常在中央公園打球，下次一起！">
+    <button class="btn btn-primary" id="btnSendInvite" disabled>送出好友邀請</button>
+    <div class="small-link" id="cancelInvite">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const input=document.getElementById('inviteMsg'), btn=document.getElementById('btnSendInvite');
+  input.addEventListener('input',()=>btn.disabled=input.value.trim().length<2);
+  document.getElementById('cancelInvite').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  btn.onclick=()=>{
+    document.getElementById('sheetOverlay').classList.remove('show');
+    toast(`好友邀請已送出給 ${u.name} 📮`);
+    // 示範：對方 4 秒後同意
+    setTimeout(()=>{ if(!friends.find(f=>f.id===u.id)&&!blockedUsers.find(b=>b.id===u.id)){ friends.push(u); saveFriends(); renderFriends(); toast(`${u.name} 同意了你的好友邀請 🎉`);} },4000);
+  };
+}
+function openDM(id){
+  currentDM=friends.find(f=>f.id===id)||DEMO_USERS.find(u=>u.id===id); if(!currentDM) return;
+  document.getElementById('dmTitle').textContent=`${currentDM.emoji} ${currentDM.name}`;
+  if(!dmThreads[id]) dmThreads[id]=[{from:'them',text:`嗨！我是${currentDM.name}，下次揪局記得找我 🙌`}];
+  renderDM(); goTo('s-dm');
+}
+function renderDM(){
+  const area=document.getElementById('dmArea'); area.innerHTML='';
+  (dmThreads[currentDM.id]||[]).forEach(m=>{
+    const div=document.createElement('div');
+    div.className='msg '+(m.from==='me'?'me':'');
+    div.innerHTML=`${m.from==='me'?'':`<div class="m-avatar-sm">${currentDM.emoji}</div>`}<div><div class="bubble-text">${m.text}</div></div>`;
+    area.appendChild(div);
+  });
+  area.scrollTop=area.scrollHeight;
+}
+function sendDM(){
+  const input=document.getElementById('dmInput'); const text=input.value.trim(); if(!text) return;
+  dmThreads[currentDM.id].push({from:'me',text}); input.value=''; saveFriends(); renderDM();
+  const replies=['好啊！什麼時候？','收到，我看看時間','讚喔，揪我一個','哈哈好，晚點回你','沒問題，我先把時間空下來'];
+  setTimeout(()=>{ dmThreads[currentDM.id].push({from:'them',text:replies[Math.floor(Math.random()*replies.length)]}); saveFriends(); if(document.getElementById('s-dm').classList.contains('active')) renderDM(); },1500);
+}
+document.getElementById('dmSendBtn').onclick=sendDM;
+document.getElementById('dmInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendDM();});
+document.getElementById('backFromDM').onclick=()=>{renderFriends();goTo('s-friends');};
+document.getElementById('dmBlockBtn').onclick=()=>{ blockUser(currentDM.id); renderFriends(); goTo('s-friends'); };
+document.getElementById('btnOpenFriends').onclick=()=>{renderFriends();goTo('s-friends');};
+document.getElementById('backFromFriends').onclick=()=>openMyProfile();
+loadFriends(); renderFriends();
+
+// ===== 檢舉 / 推播 / 隱私 / 安全（新增）=====
+let appNotifications=[], appReports=[];
+function saveSafety(){ try{localStorage.setItem('jiuju_notif',JSON.stringify(appNotifications));localStorage.setItem('jiuju_appReports',JSON.stringify(appReports));}catch(e){} }
+function loadSafety(){ try{appNotifications=JSON.parse(localStorage.getItem('jiuju_notif')||'[]');appReports=JSON.parse(localStorage.getItem('jiuju_appReports')||'[]');}catch(e){} }
+function pushNotif(title,body){
+  appNotifications.unshift({title,body,time:Date.now(),read:false}); saveSafety(); renderNotifBadge();
+  if('Notification' in window && Notification.permission==='granted'){ try{new Notification(title,{body});}catch(e){} }
+  toast(`🔔 ${title}`);
+}
+function renderNotifBadge(){ const n=appNotifications.filter(x=>!x.read).length; const b=document.getElementById('notifBadge'); if(b) b.style.display=n?'block':'none'; }
+function renderNotifList(){
+  const box=document.getElementById('notifList');
+  box.innerHTML=appNotifications.length?'':'<div style="color:var(--muted);font-size:13px;padding:12px 0;">目前沒有通知</div>';
+  appNotifications.forEach(n=>{
+    const d=document.createElement('div');
+    d.style.cssText='padding:10px 0;border-bottom:1px solid var(--line);'+(n.read?'opacity:.55;':'');
+    d.innerHTML=`<div style="font-weight:700;font-size:14px;">${n.title}</div><div style="font-size:13px;color:var(--muted);">${n.body}</div><div style="font-size:11px;color:var(--muted);">${new Date(n.time).toLocaleString('zh-TW')}</div>`;
+    box.appendChild(d);
+  });
+  appNotifications.forEach(n=>n.read=true); saveSafety(); renderNotifBadge();
+}
+document.getElementById('notifFromLobby').onclick=()=>{renderNotifList();goTo('s-appNotifications');};
+document.getElementById('backFromNotif').onclick=()=>{goTo('s-sportpick');renderSportGrid();};
+document.getElementById('clearNotif').onclick=()=>{appNotifications=[];saveSafety();renderNotifList();renderNotifBadge();};
+document.getElementById('btnEnablePush').onclick=async()=>{
+  if(!('Notification' in window)){toast('此瀏覽器不支援推播通知');return;}
+  const perm=await Notification.requestPermission();
+  if(perm==='granted'){pushNotif('推播通知已開啟','開賽提醒、好友邀請、私訊都會通知你');}
+  else toast('通知權限未開啟，可到瀏覽器設定調整');
+};
+// 檢舉
+function openReportSheet(userId,userName){
+  const sheet=document.getElementById('sheet');
+  const reasons=['騷擾或不當言論','詐騙或廣告','放鴿子／惡意缺席','冒用他人身分','其他'];
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">⚠️ 檢舉 ${userName}</div>
+    <div style="color:var(--muted);font-size:12.5px;margin:6px 0 12px;">檢舉內容會送交審核團隊，24 小時內處理。檢舉者身分不會透露給對方。</div>
+    <div class="chip-wrap" id="reportReasons">${reasons.map(r=>`<div class="chip" data-r="${r}">${r}</div>`).join('')}</div>
+    <input type="text" id="reportDetail" maxlength="100" placeholder="補充說明（選填）" style="margin-top:10px;">
+    <button class="btn btn-primary" id="btnSubmitReport" disabled>送出檢舉</button>
+    <div class="small-link" id="cancelReport">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  let reason='';
+  sheet.querySelectorAll('#reportReasons .chip').forEach(c=>c.onclick=()=>{sheet.querySelectorAll('#reportReasons .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');reason=c.dataset.r;document.getElementById('btnSubmitReport').disabled=false;});
+  document.getElementById('cancelReport').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('btnSubmitReport').onclick=()=>{
+    appReports.push({userId,userName,reason,detail:document.getElementById('reportDetail').value.trim(),time:Date.now(),status:'審核中'});
+    saveSafety(); document.getElementById('sheetOverlay').classList.remove('show');
+    toast('檢舉已送出，審核團隊會盡快處理 🙏');
+    pushNotif('檢舉已受理',`你檢舉 ${userName} 的案件已進入審核，結果會再通知你`);
+  };
+}
+document.getElementById('dmReportBtn').onclick=()=>openReportSheet(currentDM.id,currentDM.name);
+// 隱私政策與服務條款
+const LEGAL={
+ privacy:{title:'隱私政策',body:`<b>揪局隱私政策（草稿）</b><br><br>1. 蒐集資料：暱稱、頭像、運動項目、地區、活動紀錄、好友與訊息。定位資料僅在你同意時取得，用於顯示附近場地，不會出售給第三方。<br>2. 使用目的：媒合運動揪局、通知、稱號系統、安全審核。<br>3. 資料分享：你的公開檔案（暱稱、頭像、稱號）其他使用者看得到；私訊僅雙方可見；檢舉內容僅審核團隊可見。<br>4. 你的權利：可隨時在設定中修改資料、調整可見範圍、刪除帳號與所有資料。<br>5. 安全措施：傳輸加密、權限控管、定期備份。<br>6. 聯絡我們：support@jiuju.example（正式上架時更換）`},
+ terms:{title:'服務條款',body:`<b>揪局服務條款（草稿）</b><br><br>1. 使用者須年滿 18 歲。<br>2. 禁止騷擾、詐騙、冒用身分、廣告洗版。違規者將被警告、停權或永久封鎖。<br>3. 揪局僅提供媒合平台，實際活動由使用者自行負責。見面前請在公共場所、告知親友行程。<br>4. 放鴿子、惡意缺席將影響信用紀錄，嚴重者限制開房權限。<br>5. 平台有權審核檢舉內容並採取處置。<br>6. 條款更新時會在 App 內公告。`}
+};
+let legalReturn='s-login';
+function openLegal(kind){ document.getElementById('legalTitle').textContent=LEGAL[kind].title; document.getElementById('legalBody').innerHTML=LEGAL[kind].body; legalReturn=document.querySelector('.screen.active')?.id||'s-login'; goTo('s-legal'); }
+document.getElementById('openPrivacy').onclick=e=>{e.preventDefault();openLegal('privacy');};
+document.getElementById('openTerms').onclick=e=>{e.preventDefault();openLegal('terms');};
+document.getElementById('btnOpenPrivacy2').onclick=()=>openLegal('privacy');
+document.getElementById('btnOpenTerms2').onclick=()=>openLegal('terms');
+document.getElementById('backFromLegal').onclick=()=>goTo(legalReturn==='s-legal'?'s-sportpick':legalReturn);
+// 年齡驗證
+function checkAge(){ const ok=document.getElementById('ageCheck').checked; ['btnLine','btnApple'].forEach(id=>{const b=document.getElementById(id); b.disabled=!ok; b.style.opacity=ok?'1':'.45';}); }
+document.getElementById('ageCheck').addEventListener('change',checkAge); checkAge();
+// 緊急聯絡人
+profile.emergency=profile.emergency||{name:'',phone:''};
+document.getElementById('btnSaveEmergency').onclick=()=>{
+  profile.emergency={name:document.getElementById('emergencyName').value.trim(),phone:document.getElementById('emergencyPhone').value.trim()};
+  saveAll(); toast('緊急聯絡人已儲存 🆘');
+};
+const _openSettings=openSettings;
+openSettings=function(){ _openSettings(); document.getElementById('emergencyName').value=profile.emergency?.name||''; document.getElementById('emergencyPhone').value=profile.emergency?.phone||''; };
+// 加入房間前安全提醒
+const _joinRoom=typeof joinRoom==='function'?joinRoom:null;
+if(_joinRoom){ joinRoom=function(r){
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">🛡️ 見面安全提醒</div>
+    <div style="font-size:13.5px;line-height:1.9;margin:10px 0;">
+    ・在公共場所見面，第一次不要去私人空間<br>
+    ・告知親友你的行程${profile.emergency?.name?`（緊急聯絡人：${profile.emergency.name}）`:''}<br>
+    ・財物不離身，不先匯款給陌生人<br>
+    ・感覺不對勁，隨時可以離開並檢舉</div>
+    <button class="btn btn-primary" id="btnSafetyOk">我知道了，加入房間</button>
+    <div class="small-link" id="btnSafetyCancel">先不要</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  document.getElementById('btnSafetyCancel').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('btnSafetyOk').onclick=()=>{document.getElementById('sheetOverlay').classList.remove('show');_joinRoom(r);pushNotif('已加入房間',`你加入了「${r.name}」，開賽前會提醒你`);};
+};}
+loadSafety(); renderNotifBadge();
+
+// ===== 運動項目擴充 + 自訂新增（新增）=====
+const MORE_SPORTS=[
+ {key:'volleyball',name:'排球',emoji:'🏐'},{key:'tennis',name:'網球',emoji:'🎾'},
+ {key:'tabletennis',name:'桌球',emoji:'🏓'},{key:'badminton2',name:'匹克球',emoji:'🥒'},
+ {key:'baseball',name:'棒球',emoji:'⚾'},{key:'softball',name:'壘球',emoji:'🥎'},
+ {key:'golf',name:'高爾夫',emoji:'⛳'},{key:'swimming',name:'游泳',emoji:'🏊'},
+ {key:'cycling',name:'自行車',emoji:'🚴'},{key:'hiking',name:'登山健行',emoji:'🥾'},
+ {key:'climbing',name:'攀岩抱石',emoji:'🧗'},{key:'yoga',name:'瑜伽',emoji:'🧘'},
+ {key:'fitness',name:'健身重訓',emoji:'🏋️'},{key:'boxing',name:'拳擊格鬥',emoji:'🥊'},
+ {key:'skate',name:'直排輪滑板',emoji:'🛹'},{key:'frisbee',name:'飛盤',emoji:'🥏'},
+ {key:'dance',name:'舞蹈',emoji:'💃'},{key:'chess',name:'棋藝',emoji:'♟️'},
+ {key:'fishing',name:'釣魚',emoji:'🎣'},{key:'camping',name:'露營',emoji:'🏕️'},
+];
+let customSports=[];
+function saveCustomSports(){ try{localStorage.setItem('jiuju_custom_sports',JSON.stringify(customSports));}catch(e){} }
+function loadCustomSports(){ try{customSports=JSON.parse(localStorage.getItem('jiuju_custom_sports')||'[]');}catch(e){} }
+function allSports(){ return [...SPORTS,...MORE_SPORTS.filter(m=>!SPORTS.find(s=>s.key===m.key)),...customSports]; }
+const _renderSportGrid=renderSportGrid;
+renderSportGrid=function(){
+  const grid=document.getElementById('sportGrid'); grid.innerHTML='';
+  // 使用者選過的運動排前面
+  const mine=allSports().filter(s=>profile.sports.includes(s.key));
+  const rest=allSports().filter(s=>!profile.sports.includes(s.key));
+  [...mine,...rest].forEach(s=>{
+    const tile=document.createElement('div'); tile.className='sport-tile';
+    if(profile.sports.includes(s.key)) tile.style.border='1px solid #6ee7a0';
+    tile.innerHTML=`<span class="emoji">${s.emoji}</span><span class="name">${s.name}</span>`;
+    tile.onclick=()=>{ currentSport=s; rooms=[]; if(!VENUES[s.key]) VENUES[s.key]=[]; playZoom(); };
+    grid.appendChild(tile);
+  });
+  const add=document.createElement('div'); add.className='sport-tile'; add.style.border='1px dashed var(--line)';
+  add.innerHTML='<span class="emoji">➕</span><span class="name">自訂新增</span>';
+  add.onclick=openAddSportSheet; grid.appendChild(add);
+};
+function openAddSportSheet(){
+  const sheet=document.getElementById('sheet');
+  const emojis=['🏅','🎯','🏹','🎳','🏸','⚽','🏀','🎾','🏐','🏓','🥊','🧘','🚴','🏊','⛳','🎣','🛹','💃','♟️','🔥'];
+  let picked='🏅';
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">➕ 新增運動項目</div>
+    <div style="color:var(--muted);font-size:12.5px;margin:6px 0 12px;">揪局不限制運動種類，你想揪什麼就新增什麼，新增後會出現在大廳和你的檔案選項裡。</div>
+    <div class="field-label">運動名稱</div>
+    <input type="text" id="customSportName" maxlength="10" placeholder="例如：匹克球、射箭、保齡球">
+    <div class="field-label">選一個圖示</div>
+    <div class="chip-wrap" id="customSportEmojis">${emojis.map(e=>`<div class="chip${e===picked?' selected':''}" data-e="${e}" style="font-size:18px;">${e}</div>`).join('')}</div>
+    <button class="btn btn-primary" id="btnAddSport" disabled>新增並開始揪局</button>
+    <div class="small-link" id="cancelAddSport">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const input=document.getElementById('customSportName'), btn=document.getElementById('btnAddSport');
+  input.addEventListener('input',()=>btn.disabled=input.value.trim().length<1);
+  sheet.querySelectorAll('#customSportEmojis .chip').forEach(c=>c.onclick=()=>{sheet.querySelectorAll('#customSportEmojis .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');picked=c.dataset.e;});
+  document.getElementById('cancelAddSport').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  btn.onclick=()=>{
+    const name=input.value.trim();
+    if(allSports().find(s=>s.name===name)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name,emoji:picked,custom:true};
+    customSports.push(sport); saveCustomSports();
+    if(!profile.sports.includes(sport.key)){profile.sports.push(sport.key);saveAll();}
+    document.getElementById('sheetOverlay').classList.remove('show');
+    toast(`已新增「${name}」🎉`);
+    currentSport=sport; rooms=[]; VENUES[sport.key]=[]; playZoom();
+  };
+}
+document.getElementById('addCustomSport').onclick=openAddSportSheet;
+// 搜尋頁也支援全部運動+自訂
+const _pickCustomSport=pickCustomSport;
+pickCustomSport=function(name){
+  const existing=allSports().find(s=>s.name===name);
+  if(existing){ currentSport=existing; rooms=[]; if(!VENUES[existing.key])VENUES[existing.key]=[]; playZoom(); }
+  else { toast(`「${name}」還不在清單，幫你新增`); const sport={key:'custom_'+Date.now(),name,emoji:'🏅',custom:true}; customSports.push(sport); saveCustomSports(); currentSport=sport; rooms=[]; VENUES[sport.key]=[]; playZoom(); }
+};
+loadCustomSports();
+
+// ===== 檔案設定頁運動項目擴充（新增）=====
+renderSportChipsSetup=function(){
+  const wrap=document.getElementById('sportChips'); wrap.innerHTML='';
+  allSports().forEach(s=>{
+    const chip=document.createElement('div');
+    chip.className='chip'+(profile.sports.includes(s.key)?' selected':'');
+    chip.textContent=`${s.emoji} ${s.name}`;
+    chip.onclick=()=>{
+      chip.classList.toggle('selected');
+      if(chip.classList.contains('selected')){ if(!profile.sports.includes(s.key)) profile.sports.push(s.key); }
+      else profile.sports=profile.sports.filter(k=>k!==s.key);
+      checkProfileReady();
+    };
+    wrap.appendChild(chip);
+  });
+  const add=document.createElement('div'); add.className='chip'; add.style.borderStyle='dashed';
+  add.textContent='➕ 自訂新增';
+  add.onclick=()=>{
+    const name=prompt('輸入你想新增的運動名稱（例如：射箭、保齡球）');
+    if(!name||!name.trim()) return;
+    const n=name.trim();
+    if(allSports().find(s=>s.name===n)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name:n,emoji:'🏅',custom:true};
+    customSports.push(sport); saveCustomSports();
+    profile.sports.push(sport.key);
+    renderSportChipsSetup(); checkProfileReady();
+    toast(`已新增「${n}」並選取 🎉`);
+  };
+  wrap.appendChild(add);
+};
+// 編輯個人資訊頁的運動選項也同步擴充
+renderEditSports=function(){
+  const wrap=document.getElementById('editSportChips'); wrap.innerHTML='';
+  allSports().forEach(s=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.sports.includes(s.key)?' selected':''); c.textContent=`${s.emoji} ${s.name}`;
+    c.onclick=()=>{ if(profileEditState.sports.includes(s.key)) profileEditState.sports=profileEditState.sports.filter(k=>k!==s.key); else profileEditState.sports.push(s.key); renderEditSports(); checkEditValid(); };
+    wrap.appendChild(c);
+  });
+  const add=document.createElement('div'); add.className='chip'; add.style.borderStyle='dashed'; add.textContent='➕ 自訂新增';
+  add.onclick=()=>{
+    const name=prompt('輸入你想新增的運動名稱');
+    if(!name||!name.trim()) return;
+    const n=name.trim();
+    if(allSports().find(s=>s.name===n)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name:n,emoji:'🏅',custom:true};
+    customSports.push(sport); saveCustomSports(); profileEditState.sports.push(sport.key);
+    renderEditSports(); checkEditValid(); toast(`已新增「${n}」🎉`);
+  };
+  wrap.appendChild(add);
+};
+
+// ===== 新增地點修復（新增）=====
+let customVenues={};
+function saveCustomVenues(){try{localStorage.setItem('jiuju_custom_venues',JSON.stringify(customVenues));}catch(e){}}
+function loadCustomVenues(){try{customVenues=JSON.parse(localStorage.getItem('jiuju_custom_venues')||'{}');
+  Object.entries(customVenues).forEach(([k,list])=>{ if(!VENUES[k])VENUES[k]=[]; list.forEach(v=>{if(!VENUES[k].find(x=>x.name===v.name))VENUES[k].push(v);}); });
+}catch(e){}}
+document.getElementById('addVenueBtn').onclick=()=>{
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`
+    <div class="sheet-handle"></div>
+    <h1>新增地點</h1>
+    <p class="sub">搜尋既有地點，或直接輸入名稱手動新增。新增後會出現在地圖和場地清單。</p>
+    <input type="text" id="placeSearch" placeholder="輸入地點名稱，例如：翠亨公園、某某國小球場">
+    <div id="placeResults" style="margin-top:10px;"></div>
+    <div class="small-link" id="closePlaceSheet">關閉</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  document.getElementById('closePlaceSheet').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  const input=document.getElementById('placeSearch'), results=document.getElementById('placeResults');
+  input.addEventListener('input',()=>{
+    const q=input.value.trim(); results.innerHTML=''; if(!q) return;
+    MOCK_GOOGLE_PLACES.filter(p=>p.includes(q)).forEach(p=>{
+      const row=document.createElement('div');
+      row.style.cssText='padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;font-size:13.5px;background:var(--card-raised);';
+      row.innerHTML=`📍 ${p} <span style="color:var(--muted);font-size:11px;">· 既有地點資料</span>`;
+      row.onclick=()=>openAddVenueDetailForm(p); results.appendChild(row);
+    });
+    const manual=document.createElement('div');
+    manual.style.cssText='padding:10px 12px;border:1px dashed #6ee7a0;border-radius:10px;margin-bottom:8px;cursor:pointer;font-size:13.5px;background:var(--card-raised);';
+    manual.innerHTML=`➕ 直接新增「${q}」<span style="color:var(--muted);font-size:11px;"> · 手動建立新地點</span>`;
+    manual.onclick=()=>openAddVenueDetailForm(q); results.appendChild(manual);
+  });
+};
+function openAddVenueDetailForm(placeName){
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`
+    <div class="sheet-handle"></div>
+    <h1>📍 ${placeName}</h1>
+    <p class="sub">補充資訊讓其他球友知道這裡能不能打 ${currentSport.name}。位置會先放在地圖目前中心，你可以先把地圖移到正確位置再新增。</p>
+    <input type="text" id="hoursInput" placeholder="開放時間，例如：全天開放" style="margin-bottom:10px;">
+    <input type="text" id="feeInput" placeholder="收費標準，例如：免費" style="margin-bottom:10px;">
+    <input type="text" id="venueNoteInput" placeholder="備註（選填），例如：有飲水機、晚上有燈">
+    <button class="btn btn-primary" id="submitVenue">送出，加入場地清單</button>
+    <div class="small-link" id="cancelVenue">取消</div>`;
+  document.getElementById('cancelVenue').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('submitVenue').onclick=()=>{
+    const hours=document.getElementById('hoursInput').value.trim()||'待補充';
+    const fee=document.getElementById('feeInput').value.trim()||'待補充';
+    const note=document.getElementById('venueNoteInput').value.trim();
+    const key=currentSport.key; if(!VENUES[key])VENUES[key]=[];
+    if(VENUES[key].find(v=>v.name===placeName)){toast('這個地點已經在清單裡了');return;}
+    let lat=22.63,lng=120.30;
+    if(userPos){lat=userPos[0];lng=userPos[1];}
+    else if(leafletMap){const c=leafletMap.getCenter();lat=c.lat;lng=c.lng;}
+    const venue={name:placeName,lat,lng,status:'quiet',rooms:0,hours,fee,note,custom:true};
+    VENUES[key].push(venue);
+    if(!customVenues[key])customVenues[key]=[]; customVenues[key].push(venue); saveCustomVenues();
+    document.getElementById('sheetOverlay').classList.remove('show');
+    renderMap(); toast(`已新增地點「${placeName}」📍`);
+  };
+}
+loadCustomVenues();
+
+// ===== 圖層圖例 + 房間頭像修復（新增）=====
+const LAYERS=[
+ {n:1,label:'帳號',icon:'👤',screens:['s-login','s-profile']},
+ {n:2,label:'選運動·地圖',icon:'🗺️',screens:['s-sportpick','s-sportsearch','s-zoom','s-map']},
+ {n:3,label:'房間',icon:'🚪',screens:['s-roomlist','s-create','s-roomsettings','s-waiting']},
+ {n:4,label:'聊天',icon:'💬',screens:['s-chat']},
+ {n:5,label:'賽後·檔案',icon:'🏅',screens:['s-attendance','s-poststats','s-titlevote','s-record','s-myprofile','s-editprofile','s-settings','s-friends','s-dm','s-notifications','s-legal']},
+];
+function currentLayer(){ const a=document.querySelector('.screen.active'); if(!a) return 1; const l=LAYERS.find(x=>x.screens.includes(a.id)); return l?l.n:1; }
+function renderLayerLegend(){
+  const cur=currentLayer(); const box=document.getElementById('layerLegend'); if(!box) return;
+  box.innerHTML=LAYERS.map(l=>{
+    const active=l.n===cur, done=l.n<cur;
+    return `<div style="flex:1;text-align:center;padding:6px 2px;border-radius:10px;font-size:11px;line-height:1.35;
+      background:${active?'#6ee7a0':done?'var(--card-raised)':'transparent'};
+      color:${active?'#10231a':done?'var(--text)':'var(--muted)'};
+      border:1px solid ${active?'#6ee7a0':'var(--line)'};font-weight:${active?'700':'400'};">
+      ${l.icon} 第${l.n}層<br>${l.label}</div>`;
+  }).join('<div style="align-self:center;color:var(--muted);font-size:11px;">›</div>');
+}
+const _goTo2=goTo;
+goTo=function(id){ _goTo2(id); renderLayerLegend(); };
+setInterval(renderLayerLegend,1000); renderLayerLegend();
+// 房間成員頭像：新運動沒有 figure 時用 emoji，自己顯示個人頭像
+const _renderLobby=renderLobby;
+renderLobby=function(){
+  _renderLobby();
+  const grid=document.getElementById('lobbyGrid');
+  [...grid.children].forEach((slot,i)=>{
+    const m=members[i]; if(!m) return;
+    const fig=slot.querySelector('.char-figure'); if(!fig) return;
+    if(m.role==='me'||m.id==='me'||m.name===(profile.nickname||'你')){
+      fig.innerHTML=profile.avatarImg?`<img src="${profile.avatarImg}" style="width:52px;height:52px;border-radius:50%;object-fit:cover;">`:`<span style="font-size:40px;">${profile.avatarEmoji||'🙂'}</span>`;
+    }else{
+      fig.innerHTML=`<span style="font-size:40px;">${(currentSport&&currentSport.figure)||(currentSport&&currentSport.emoji)||'🏅'}</span>`;
+    }
+  });
+};
+</script>
 <style>
   :root {
     --bg: #12141c; --card: #1b1e2b; --card-raised: #232739; --line: #2c3044;
@@ -129,7 +718,7 @@
   .step-val { font-size: 18px; font-weight: 700; min-width: 28px; text-align: center; }
   .hint-small { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
 
-  .sheet-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 20; }
+  .sheet-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: flex-end; justify-content: center; z-index: 2000; }
   .sheet-overlay.show { display: flex; }
   .sheet { background: var(--card); border-radius: 20px 20px 0 0; padding: 20px; width: 100%; max-width: 400px; border: 1px solid var(--line); border-bottom: none; max-height: 85vh; overflow-y: auto; }
   .sheet-handle { width: 36px; height: 4px; background: var(--line); border-radius: 2px; margin: 0 auto 14px; }
@@ -195,12 +784,14 @@
   .mp-title-row .tierlbl { font-size: 10.5px; color: var(--accent); margin-left: 8px; }
   .meaning-box { background: var(--card-raised); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.7; margin: 12px 0; }
   .kind-tag { display: inline-block; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--accent-dim); color: var(--accent); margin-left: 8px; }
+.leaflet-pane,.leaflet-top,.leaflet-bottom{z-index:400 !important;} .toast{z-index:3000 !important; position:relative;}
 </style>
 </head>
 <body>
 <div class="phone">
   <div class="brand"><div class="mark">揪<span>局</span></div><div class="tag">完整流程原型</div></div>
   <div class="progress-note" id="progressNote"></div>
+  <div id="layerLegend" style="display:flex;gap:4px;margin:8px 0 14px;"></div>
   <div class="toast" id="toast"></div>
 
   <div class="screen active" id="s-login">
@@ -211,6 +802,7 @@
       <button class="btn btn-apple" id="btnApple">　用 Apple 繼續</button>
       <div class="divider">或使用手機／信箱</div>
       <input type="text" id="contactInput" placeholder="0912345678 或 name@mail.com">
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--muted);margin:10px 0;cursor:pointer;"><input type="checkbox" id="ageCheck" style="margin-top:2px;">我已年滿 18 歲，並同意<a href="#" id="openTerms" style="color:#6ee7a0;">服務條款</a>與<a href="#" id="openPrivacy" style="color:#6ee7a0;">隱私政策</a></label>
       <button class="btn btn-primary" id="btnNextContact" disabled>發送驗證碼（示範，任意皆可）</button>
     </div>
   </div>
@@ -233,7 +825,7 @@
       <div class="left"><div class="sport-badge">🏠 大廳</div></div>
       <div class="right">
         <div class="icon-btn" id="backToRoomFromLobby" style="display:none;">🚪<div class="ping"></div></div>
-        <div class="icon-btn" id="profileFromLobby">👤</div>
+        <div class="icon-btn" id="notifFromLobby">🔔<div class="ping" id="notifBadge" style="display:none;"></div></div><div class="icon-btn" id="profileFromLobby">👤</div>
         <div class="icon-btn" id="settingsFromLobby">⚙️</div>
       </div>
     </div>
@@ -242,7 +834,8 @@
       <p class="sub">選一項運動，看看附近現在有沒有人在開局。</p>
       <div class="city-pill">📍 高雄市</div>
       <div class="sport-grid" id="sportGrid"></div>
-      <div class="small-link" id="findMoreSport">想找的運動不在清單裡？搜尋更多運動項目</div>
+      <div class="small-link" id="findMoreSport">🔍 搜尋更多運動項目</div>
+      <div class="small-link" id="addCustomSport">➕ 沒有你要的？自己新增運動項目</div>
     </div>
   </div>
 
@@ -407,22 +1000,104 @@
         <div class="profile-avatar" id="mpAvatar"></div>
         <div><div class="profile-name" id="mpName"></div><div id="mpDisplayTitle" style="margin-top:6px;"></div></div>
       </div>
+      <button class="btn btn-primary" id="btnEditProfile">✏️ 編輯個人資訊</button>
+      <button class="btn btn-ghost" id="btnOpenFriends">👥 我的好友<span id="friendReqBadge" style="color:#ff8fa3;"></span></button>
+      <button class="btn btn-ghost" id="btnOpenSettings">⚙️ 帳號與隱私設定</button>
       <div class="field-label">我的稱號（點一下看意思，也能設為顯示稱號）</div>
       <div id="mpTitleList"></div>
-      <div class="field-label">近期活動</div>
+      <div id="mpBio" style="font-size:13px;color:var(--muted);margin:8px 0;"></div><div class="field-label">近期活動</div>
       <div id="mpHistory"></div>
     </div>
   </div>
 </div>
 
+
+  <div class="screen" id="s-editprofile">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromEdit">‹</div><div class="sport-badge">編輯個人資訊</div></div></div>
+    <div class="card">
+      <div class="avatar-circle" id="editAvatarPreview">🙂</div>
+      <div class="field-label">選擇頭像</div>
+      <div class="chip-wrap" id="avatarEmojiWrap"></div>
+      <label class="btn btn-ghost" style="display:block;text-align:center;cursor:pointer;">📷 上傳大頭貼圖片<input type="file" id="avatarUpload" accept="image/*" style="display:none;"></label>
+      <div class="field-label">暱稱（2–12 字）</div>
+      <input type="text" id="editNickInput" maxlength="12" placeholder="其他球友會看到的名字">
+      <div class="hint-small" id="nickHint"></div>
+      <div class="hint-small" id="nickChangeInfo"></div>
+      <button class="btn btn-ghost" id="btnWatchAd" style="display:none;">📺 看廣告，獲得 1 次暱稱修改機會</button>
+      <div class="field-label">運動項目（可複選，至少一項）</div>
+      <div class="chip-wrap" id="editSportChips"></div>
+      <div class="field-label">自我介紹（選填，60 字內）</div>
+      <input type="text" id="editBioInput" maxlength="60" placeholder="例如：週末固定打羽球，歡迎揪我">
+      <div class="field-label">常出沒地區</div>
+      <input type="text" id="editAreaInput" maxlength="20" placeholder="例如：高雄市左營區">
+      <button class="btn btn-primary" id="btnSaveProfile" disabled>儲存修改</button>
+      <div class="small-link" id="btnCancelEdit">取消</div>
+    </div>
+  </div>
+
+  <div class="screen" id="s-settings">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromSettings">‹</div><div class="sport-badge">帳號與隱私設定</div></div></div>
+    <div class="card">
+      <div class="field-label">綁定帳號</div>
+      <div id="boundAccount" style="font-size:13.5px;color:var(--muted);margin-bottom:10px;">示範模式（未綁定）</div>
+      <div class="field-label">通知</div>
+      <div class="chip-wrap" id="notifChips"></div>
+      <div class="field-label">誰看得到我的檔案</div>
+      <div class="chip-wrap" id="privacyChips"></div>
+      <div class="field-label">定位權限</div>
+      <div class="chip-wrap" id="locationChips"></div>
+      <div class="field-label">緊急聯絡人（見面安全）</div>
+      <input type="text" id="emergencyName" placeholder="姓名" style="margin-bottom:8px;">
+      <input type="text" id="emergencyPhone" placeholder="電話" style="margin-bottom:8px;">
+      <button class="btn btn-ghost" id="btnSaveEmergency">儲存緊急聯絡人</button>
+      <button class="btn btn-ghost" id="btnEnablePush">🔔 開啟推播通知</button>
+      <button class="btn btn-ghost" id="btnOpenPrivacy2">隱私政策</button>
+      <button class="btn btn-ghost" id="btnOpenTerms2">服務條款</button>
+      <button class="btn btn-ghost" id="btnLogout">登出</button>
+      <button class="btn" id="btnDeleteAccount" style="background:#5a2430;color:#ffb4c0;">刪除帳號與所有資料</button>
+    </div>
+  </div>
+
+  <div class="screen" id="s-friends">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromFriends">‹</div><div class="sport-badge">👥 好友</div></div></div>
+    <div class="card">
+      <div class="field-label">新增好友</div>
+      <div style="display:flex;gap:8px;"><input type="text" id="friendSearchInput" placeholder="搜尋暱稱或揪局 ID" style="flex:1;"><button class="btn btn-primary" id="btnFriendSearch" style="width:auto;padding:0 18px;">搜尋</button></div>
+      <div id="friendSearchResult" style="margin-top:10px;"></div>
+      <div class="field-label">好友邀請<span id="reqCount"></span></div>
+      <div id="friendRequests"></div>
+      <div class="field-label">我的好友</div>
+      <div id="friendList"></div>
+      <div class="field-label">已封鎖</div>
+      <div id="blockedList"></div>
+    </div>
+  </div>
+
+  <div class="screen" id="s-dm">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromDM">‹</div><div class="sport-badge" id="dmTitle"></div></div>
+    <div class="right"><div class="icon-btn" id="dmReportBtn" title="檢舉">⚠️</div><div class="icon-btn" id="dmBlockBtn" title="封鎖">🚫</div></div></div>
+    <div class="chat-area" id="dmArea"></div>
+    <div class="chat-input-row"><input type="text" id="dmInput" placeholder="傳訊息給好友…"><button class="send-btn" id="dmSendBtn">➤</button></div>
+  </div>
+
+  <div class="screen" id="s-appNotifications">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromNotif">‹</div><div class="sport-badge">🔔 通知中心</div></div></div>
+    <div class="card"><div id="notifList"></div>
+    <div class="small-link" id="clearNotif">清除全部通知</div></div>
+  </div>
+  <div class="screen" id="s-legal">
+    <div class="map-header"><div class="left"><div class="back-btn" id="backFromLegal">‹</div><div class="sport-badge" id="legalTitle"></div></div></div>
+    <div class="card"><div id="legalBody" style="font-size:13.5px;line-height:1.8;color:var(--text);"></div></div>
+  </div>
+<div id="profileShortcut" title="我的檔案" style="position:fixed;top:14px;right:14px;z-index:999;width:44px;height:44px;border-radius:50%;background:var(--card-raised,#232739);border:1px solid var(--line,#2c3044);display:none;align-items:center;justify-content:center;font-size:20px;cursor:pointer;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.35);">👤</div>
 <div class="fab" id="fabWrap" style="display:none;"><button class="fab-btn" id="fabCreate">＋ 開房</button></div>
 <div class="bottom-bar" id="waitingBar"><div class="bottom-bar-inner" id="waitingBarInner"></div></div>
 <div class="bottom-bar" id="chatEndBar"><div class="bottom-bar-inner"><button class="bb-btn bb-start" id="btnEndActivity">🏁 結束行程</button></div></div>
 <div class="sheet-overlay" id="sheetOverlay"><div class="sheet" id="sheet"></div></div>
 
 <script>
-const SCREENS = ['s-login','s-profile','s-sportpick','s-sportsearch','s-zoom','s-map','s-roomlist','s-create','s-waiting','s-chat','s-attendance','s-poststats','s-titlevote','s-record','s-roomsettings','s-myprofile'];
-const STEP_MAP = { 's-login':'第一層 · 帳號', 's-profile':'第一層 · 個人檔案', 's-sportpick':'第二層 · 選運動', 's-sportsearch':'第二層 · 搜尋運動', 's-zoom':'第二層 · 定位中', 's-map':'第二層 · 地圖', 's-roomlist':'第三層 · 房間列表', 's-create':'第三層 · 建房', 's-waiting':'第五層 · 待命室', 's-chat':'第四層 · 房間聊天', 's-attendance':'第五層 · 出席勾選', 's-poststats':'第五層 · 賽後數據', 's-titlevote':'第五層 · 稱號互選', 's-record':'第五層 · 個人紀錄', 's-roomsettings':'第三層 · 房間設定', 's-myprofile':'第五層 · 我的稱號' };
+const SCREENS = ['s-login','s-profile','s-sportpick','s-sportsearch','s-zoom','s-map','s-roomlist','s-create','s-waiting','s-chat','s-attendance','s-poststats','s-titlevote','s-record','s-roomsettings','s-myprofile','s-editprofile','s-settings','s-friends','s-dm','s-appNotifications','s-legal'];
+const STEP_MAP = { 's-login':'第一層 · 帳號', 's-profile':'第一層 · 個人檔案', 's-sportpick':'第二層 · 選運動', 's-sportsearch':'第二層 · 搜尋運動', 's-zoom':'第二層 · 定位中', 's-map':'第二層 · 地圖', 's-roomlist':'第三層 · 房間列表', 's-create':'第三層 · 建房', 's-waiting':'第五層 · 待命室', 's-chat':'第四層 · 房間聊天', 's-attendance':'第五層 · 出席勾選', 's-poststats':'第五層 · 賽後數據', 's-titlevote':'第五層 · 稱號互選', 's-record':'第五層 · 個人紀錄', 's-roomsettings':'第三層 · 房間設定', 's-myprofile':'第五層 · 我的稱號', 's-editprofile':'第五層 · 編輯個人資訊', 's-settings':'第五層 · 帳號設定', 's-friends':'第五層 · 好友', 's-dm':'第五層 · 好友私訊', 's-appNotifications':'通知中心', 's-legal':'條款與政策' };
 
 const FULL_SPORT_CATALOG = [
   '籃球','足球','羽球','跑步','桌遊/麻將',
@@ -440,11 +1115,11 @@ const SPORTS = [
   { key:'boardgame', name:'桌遊/麻將', emoji:'🀄', figure:'🀄' },
 ];
 const VENUES = {
-  basketball: [ { name:'中央公園籃球場', x:30, y:35, status:'busy', rooms:2, hours:'06:00–22:00', fee:'免費' }, { name:'美術館籃球場', x:62, y:22, status:'mid', rooms:1, hours:'全天開放', fee:'免費' } ],
-  soccer: [ { name:'愛河河畔足球場', x:40, y:55, status:'mid', rooms:1, hours:'06:00–22:00', fee:'NT$800/小時' } ],
-  badminton: [ { name:'國民運動中心 3號場', x:55, y:30, status:'busy', rooms:2, hours:'07:00–22:00', fee:'NT$150/小時' } ],
-  running: [ { name:'愛河河堤步道', x:45, y:45, status:'mid', rooms:1, hours:'全天開放', fee:'免費' } ],
-  boardgame: [ { name:'起手式桌遊咖啡', x:50, y:42, status:'busy', rooms:1, hours:'13:00–24:00', fee:'低消 NT$150' } ],
+  basketball: [ { name:'中央公園籃球場', lat:22.625, lng:120.305, x:30, y:35, status:'busy', rooms:2, hours:'06:00–22:00', fee:'免費' }, { name:'美術館籃球場', lat:22.656, lng:120.287, x:62, y:22, status:'mid', rooms:1, hours:'全天開放', fee:'免費' } ],
+  soccer: [ { name:'愛河河畔足球場', lat:22.631, lng:120.29, x:40, y:55, status:'mid', rooms:1, hours:'06:00–22:00', fee:'NT$800/小時' } ],
+  badminton: [ { name:'國民運動中心 3號場', lat:22.62, lng:120.32, x:55, y:30, status:'busy', rooms:2, hours:'07:00–22:00', fee:'NT$150/小時' } ],
+  running: [ { name:'愛河河堤步道', lat:22.635, lng:120.292, x:45, y:45, status:'mid', rooms:1, hours:'全天開放', fee:'免費' } ],
+  boardgame: [ { name:'起手式桌遊咖啡', lat:22.63, lng:120.31, x:50, y:42, status:'busy', rooms:1, hours:'13:00–24:00', fee:'低消 NT$150' } ],
 };
 const LEVELS = ['菜鳥','入門','老鳥','高手'];
 const TIME_SLOTS = ['17:00','17:30','18:00','18:30','19:00','19:30','20:00','20:30','21:00','21:30','22:00'];
@@ -591,27 +1266,43 @@ document.getElementById('expandFullSportList').onclick = () => {
   });
 };
 
+let leafletMap=null, venueLayer=null, userMarker=null, userPos=null;
 function renderMap() {
   const venues = VENUES[currentSport.key] || [];
-  const mapArea = document.getElementById('mapArea');
-  mapArea.innerHTML = '';
-  venues.forEach(v => {
-    const pin = document.createElement('div');
-    pin.className = 'pin ' + v.status;
-    pin.style.left = v.x + '%'; pin.style.top = v.y + '%';
-    pin.innerHTML = `<div class="marker"><span class="ei">${currentSport.emoji}</span></div><div class="bubble">${v.rooms>0 ? v.rooms+' 房開局' : '空場可用'}</div>`;
-    pin.onclick = () => selectVenue(v);
-    mapArea.appendChild(pin);
+  if (!leafletMap) {
+    leafletMap = L.map('mapArea').setView([22.63,120.30], 13);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(leafletMap);
+    venueLayer = L.layerGroup().addTo(leafletMap);
+    const btn=L.control({position:'topright'});
+    btn.onAdd=function(){const d=L.DomUtil.create('button');d.textContent='📍 定位我';d.style.cssText='padding:8px 12px;border-radius:10px;border:1px solid #ccc;background:#fff;font-size:13px;cursor:pointer';d.onclick=function(e){e.stopPropagation();locateUser();};return d;};
+    btn.addTo(leafletMap);
+  }
+  setTimeout(()=>leafletMap.invalidateSize(),50);
+  venueLayer.clearLayers();
+  venues.forEach(v=>{
+    if(v.lat==null) return;
+    const icon=L.divIcon({className:'',html:`<div style="background:#1b1e2b;color:#fff;border:2px solid #6ee7a0;border-radius:50%;width:38px;height:38px;display:flex;align-items:center;justify-content:center;font-size:19px">${currentSport.emoji}</div>`,iconSize:[38,38],iconAnchor:[19,19]});
+    L.marker([v.lat,v.lng],{icon}).addTo(venueLayer)
+      .bindPopup(`<b>${v.name}</b><br>${v.hours} · ${v.fee}<br>${v.rooms>0?v.rooms+' 房開局中':'目前無房'}<br><a href="#" onclick="selectVenueByName('${v.name}');return false;">查看房間 →</a>`);
   });
-  const list = document.getElementById('venueList');
-  list.innerHTML = '';
-  venues.forEach(v => {
-    const card = document.createElement('div');
-    card.className = 'venue-card';
-    card.innerHTML = `<div class="vname">${v.name}</div><div class="vmeta">${v.hours} · ${v.fee} · ${v.rooms>0 ? v.rooms+' 房開局中' : '目前無房'}</div>`;
-    card.onclick = () => selectVenue(v);
-    list.appendChild(card);
+  const list=document.getElementById('venueList'); list.innerHTML='';
+  venues.forEach(v=>{
+    const card=document.createElement('div'); card.className='venue-card';
+    card.innerHTML=`<div class="vname">${v.name}</div><div class="vmeta">${v.hours} · ${v.fee} · ${v.rooms>0?v.rooms+' 房開局中':'目前無房'}</div>`;
+    card.onclick=()=>selectVenue(v); list.appendChild(card);
   });
+}
+function selectVenueByName(name){const v=(VENUES[currentSport.key]||[]).find(x=>x.name===name); if(v) selectVenue(v);}
+function locateUser(){
+  if(!navigator.geolocation){toast('這個瀏覽器不支援定位');return;}
+  toast('定位中…請允許定位權限');
+  navigator.geolocation.getCurrentPosition(pos=>{
+    userPos=[pos.coords.latitude,pos.coords.longitude];
+    if(userMarker) userMarker.remove();
+    userMarker=L.circleMarker(userPos,{radius:9,color:'#fff',weight:3,fillColor:'#2f7bff',fillOpacity:1}).addTo(leafletMap).bindPopup('你在這裡');
+    leafletMap.setView(userPos,15);
+    toast('定位成功 📍');
+  },err=>{toast('定位失敗：'+(err.code===1?'你拒絕了定位權限':'無法取得位置（需要 HTTPS 網站）'));},{enableHighAccuracy:true,timeout:10000});
 }
 function selectVenue(v) {
   currentVenue = v;
@@ -1257,6 +1948,593 @@ function sendChat() {
 }
 
 goTo('s-login');
+
+// ===== 個人資訊修正與設定（新增）=====
+profile.avatarEmoji = profile.avatarEmoji || '🙂';
+profile.avatarImg = profile.avatarImg || '';
+profile.bio = profile.bio || '';
+profile.area = profile.area || '';
+let appSettings = { notif:'開', privacy:'所有人', location:'使用時允許' };
+function saveAll(){ try{ localStorage.setItem('jiuju_profile',JSON.stringify(profile)); localStorage.setItem('jiuju_titles',JSON.stringify(earnedTitles)); localStorage.setItem('jiuju_displayTitle',displayedTitleId||''); localStorage.setItem('jiuju_history',JSON.stringify(profileHistory)); localStorage.setItem('jiuju_settings',JSON.stringify(appSettings)); }catch(e){} }
+function loadAll(){ try{
+  const p=JSON.parse(localStorage.getItem('jiuju_profile')||'null'); if(p) profile=Object.assign(profile,p);
+  const t=JSON.parse(localStorage.getItem('jiuju_titles')||'null'); if(t) earnedTitles=t;
+  const d=localStorage.getItem('jiuju_displayTitle'); if(d) displayedTitleId=d;
+  const hist=JSON.parse(localStorage.getItem('jiuju_history')||'null'); if(hist&&hist.length) profileHistory=hist;
+  const s=JSON.parse(localStorage.getItem('jiuju_settings')||'null'); if(s) appSettings=Object.assign(appSettings,s);
+}catch(e){} }
+function avatarHTML(){ return profile.avatarImg ? `<img src="${profile.avatarImg}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : (profile.avatarEmoji||'🙂'); }
+const _openMyProfile=openMyProfile;
+openMyProfile=function(){ _openMyProfile(); document.getElementById('mpAvatar').innerHTML=avatarHTML(); document.getElementById('mpBio').textContent=[profile.bio,profile.area?('📍 '+profile.area):''].filter(Boolean).join('　'); };
+let profileEditState=null;
+function openEditProfile(){
+  profileEditState=JSON.parse(JSON.stringify(profile));
+  document.getElementById('editNickInput').value=profile.nickname||'';
+  document.getElementById('editBioInput').value=profile.bio||'';
+  document.getElementById('editAreaInput').value=profile.area||'';
+  renderEditAvatar(); renderAvatarEmojis(); renderEditSports(); checkEditValid();
+  goTo('s-editprofile');
+}
+function renderEditAvatar(){ document.getElementById('editAvatarPreview').innerHTML=profileEditState.avatarImg?`<img src="${profileEditState.avatarImg}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`:(profileEditState.avatarEmoji||'🙂'); }
+function renderAvatarEmojis(){
+  const wrap=document.getElementById('avatarEmojiWrap'); wrap.innerHTML='';
+  ['🙂','😎','🏀','⚽','🏸','🏃','🐯','🦊','🐼','🔥'].forEach(e=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.avatarEmoji===e&&!profileEditState.avatarImg?' selected':''); c.textContent=e;
+    c.onclick=()=>{profileEditState.avatarEmoji=e; profileEditState.avatarImg=''; renderEditAvatar(); renderAvatarEmojis();};
+    wrap.appendChild(c);
+  });
+}
+function renderEditSports(){
+  const wrap=document.getElementById('editSportChips'); wrap.innerHTML='';
+  SPORTS.forEach(s=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.sports.includes(s.key)?' selected':''); c.textContent=`${s.emoji} ${s.name}`;
+    c.onclick=()=>{ if(profileEditState.sports.includes(s.key)) profileEditState.sports=profileEditState.sports.filter(k=>k!==s.key); else profileEditState.sports.push(s.key); renderEditSports(); checkEditValid(); };
+    wrap.appendChild(c);
+  });
+}
+function checkEditValid(){
+  const nick=document.getElementById('editNickInput').value.trim();
+  const ok=nick.length>=2&&nick.length<=12&&profileEditState.sports.length>0;
+  document.getElementById('btnSaveProfile').disabled=!ok;
+  document.getElementById('nickHint').textContent=nick.length&&nick.length<2?'暱稱至少 2 個字':(profileEditState.sports.length?'':'至少選一項運動');
+}
+document.getElementById('editNickInput').addEventListener('input',checkEditValid);
+document.getElementById('avatarUpload').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  if(f.size>1500000){toast('圖片太大，請選 1.5MB 以下');return;}
+  const r=new FileReader(); r.onload=()=>{profileEditState.avatarImg=r.result; renderEditAvatar(); renderAvatarEmojis();}; r.readAsDataURL(f);
+});
+document.getElementById('btnSaveProfile').onclick=()=>{
+  profile.nickname=document.getElementById('editNickInput').value.trim();
+  profile.bio=document.getElementById('editBioInput').value.trim();
+  profile.area=document.getElementById('editAreaInput').value.trim();
+  profile.sports=profileEditState.sports; profile.avatarEmoji=profileEditState.avatarEmoji; profile.avatarImg=profileEditState.avatarImg;
+  saveAll(); toast('個人資訊已更新 ✅'); openMyProfile();
+};
+document.getElementById('btnCancelEdit').onclick=()=>openMyProfile();
+document.getElementById('backFromEdit').onclick=()=>openMyProfile();
+document.getElementById('btnEditProfile').onclick=openEditProfile;
+function renderSettingChips(id,options,key){
+  const wrap=document.getElementById(id); wrap.innerHTML='';
+  options.forEach(o=>{ const c=document.createElement('div'); c.className='chip'+(appSettings[key]===o?' selected':''); c.textContent=o;
+    c.onclick=()=>{appSettings[key]=o; saveAll(); renderSettings(); toast('設定已儲存');}; wrap.appendChild(c); });
+}
+function renderSettings(){ renderSettingChips('notifChips',['開','關'],'notif'); renderSettingChips('privacyChips',['所有人','同房成員','只有自己'],'privacy'); renderSettingChips('locationChips',['使用時允許','永遠允許','不允許'],'location'); }
+function openSettings(){ renderSettings(); goTo('s-settings'); }
+document.getElementById('btnOpenSettings').onclick=openSettings;
+document.getElementById('settingsFromLobby').onclick=openSettings;
+document.getElementById('settingsFromMap').onclick=openSettings;
+document.getElementById('backFromSettings').onclick=()=>openMyProfile();
+document.getElementById('btnLogout').onclick=()=>{ saveAll(); toast('已登出'); goTo('s-login'); };
+document.getElementById('btnDeleteAccount').onclick=()=>{
+  if(!confirm('確定要刪除帳號與所有資料嗎？此動作無法復原。')) return;
+  ['jiuju_profile','jiuju_titles','jiuju_displayTitle','jiuju_history','jiuju_settings'].forEach(k=>localStorage.removeItem(k));
+  profile={nickname:'',sports:[],avatarEmoji:'🙂',avatarImg:'',bio:'',area:''}; earnedTitles={}; displayedTitleId=null; profileHistory=[];
+  toast('帳號與資料已刪除'); goTo('s-login');
+};
+// 首次設定完成也存檔
+const _finish=document.getElementById('btnFinishProfile').onclick;
+document.getElementById('btnFinishProfile').onclick=()=>{ _finish(); saveAll(); };
+// 啟動時載入已儲存資料
+loadAll();
+if(profile.nickname){ toast(`歡迎回來，${profile.nickname} 👋`); goTo('s-sportpick'); renderSportGrid(); }
+
+// ===== 個人檔案快捷鍵 + 暱稱修改次數（新增）=====
+profile.nickChangesUsed = profile.nickChangesUsed || 0;   // 已用掉的免費修改次數（首次免費 1 次）
+profile.nickCredits = profile.nickCredits || 0;           // 看廣告獲得的額外次數
+function nickChangesLeft(){ return Math.max(0, 1 - profile.nickChangesUsed) + profile.nickCredits; }
+const shortcut=document.getElementById('profileShortcut');
+function refreshShortcut(){
+  const active=document.querySelector('.screen.active');
+  const hide=!active||['s-login','s-profile'].includes(active.id)||!profile.nickname;
+  shortcut.style.display=hide?'none':'flex';
+  if(!hide) shortcut.innerHTML=avatarHTML();
+}
+shortcut.onclick=()=>openMyProfile();
+const _goTo=goTo;
+goTo=function(id){ _goTo(id); refreshShortcut(); };
+setInterval(refreshShortcut,800); refreshShortcut();
+
+function renderNickChangeInfo(){
+  const left=nickChangesLeft();
+  const info=document.getElementById('nickChangeInfo');
+  const adBtn=document.getElementById('btnWatchAd');
+  const nickInput=document.getElementById('editNickInput');
+  if(left>0){ info.textContent=`暱稱還可修改 ${left} 次（首次免費，之後看廣告增加次數）`; adBtn.style.display='none'; nickInput.disabled=false; }
+  else{ info.textContent='暱稱修改次數已用完，看廣告可再獲得 1 次'; adBtn.style.display='block'; nickInput.disabled=true; }
+}
+const _openEdit=openEditProfile;
+openEditProfile=function(){ _openEdit(); renderNickChangeInfo(); };
+document.getElementById('btnWatchAd').onclick=()=>{
+  const sheet=document.getElementById('sheet');
+  let sec=5;
+  sheet.innerHTML=`<div class="sheet-handle"></div><div style="text-align:center;padding:18px 6px;">
+    <div style="font-size:44px;">📺</div><div style="font-weight:700;margin:8px 0;">廣告播放中（示範）</div>
+    <div style="color:var(--muted);font-size:13px;">揪局 Pro：找球友不求人<br><span id="adCountdown">${sec}</span> 秒後可領取獎勵</div></div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const iv=setInterval(()=>{ sec--; const el=document.getElementById('adCountdown'); if(el) el.textContent=sec;
+    if(sec<=0){ clearInterval(iv);
+      sheet.innerHTML=`<div class="sheet-handle"></div><div style="text-align:center;padding:18px 6px;">
+        <div style="font-size:44px;">🎁</div><div style="font-weight:700;margin:8px 0;">已獲得 1 次暱稱修改機會</div>
+        <button class="btn btn-primary" id="claimAdReward">領取</button></div>`;
+      document.getElementById('claimAdReward').onclick=()=>{ profile.nickCredits++; saveAll(); document.getElementById('sheetOverlay').classList.remove('show'); renderNickChangeInfo(); toast('已增加 1 次暱稱修改機會 🎉'); };
+    } },1000);
+};
+// 儲存時扣除修改次數（有改暱稱才扣）
+const _saveProfile=document.getElementById('btnSaveProfile').onclick;
+document.getElementById('btnSaveProfile').onclick=()=>{
+  const newNick=document.getElementById('editNickInput').value.trim();
+  if(newNick!==profile.nickname){
+    if(nickChangesLeft()<=0){ toast('暱稱修改次數已用完，請先看廣告'); return; }
+    if(profile.nickChangesUsed<1) profile.nickChangesUsed++; else profile.nickCredits--;
+  }
+  _saveProfile(); saveAll(); refreshShortcut();
+};
+
+// ===== 好友系統（新增）=====
+const DEMO_USERS=[
+ {id:'u_akai',name:'阿凱',emoji:'🏀',bio:'週末固定打球，缺人找我',area:'高雄市三民區',sports:['籃球']},
+ {id:'u_leo',name:'Leo',emoji:'⚽',bio:'足球老鳥，歡迎挑戰',area:'高雄市左營區',sports:['足球','跑步']},
+ {id:'u_mia',name:'Mia',emoji:'🏸',bio:'羽球新手，請多指教',area:'高雄市鳳山區',sports:['羽球']},
+ {id:'u_chen',name:'小陳',emoji:'🏃',bio:'晨跑團團長',area:'高雄市鼓山區',sports:['跑步']},
+ {id:'u_yu',name:'阿宇',emoji:'🀄',bio:'桌遊咖，策略遊戲最愛',area:'高雄市前金區',sports:['桌遊/麻將']},
+];
+let friends=[], friendRequests=[], blockedUsers=[], dmThreads={}, currentDM=null;
+function saveFriends(){ try{ localStorage.setItem('jiuju_friends',JSON.stringify({friends,friendRequests,blockedUsers,dmThreads})); }catch(e){} }
+function loadFriends(){ try{ const d=JSON.parse(localStorage.getItem('jiuju_friends')||'null');
+  if(d){friends=d.friends||[];friendRequests=d.friendRequests||[];blockedUsers=d.blockedUsers||[];dmThreads=d.dmThreads||{};}
+  else{ friendRequests=[{from:DEMO_USERS[2],message:'嗨！上次在國民運動中心打羽球覺得你打得很好，可以加好友下次一起打嗎？',time:Date.now()}]; saveFriends(); }
+}catch(e){} }
+function userRow(u,actionsHTML){
+  return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);">
+    <div style="width:42px;height:42px;border-radius:50%;background:var(--card-raised);display:flex;align-items:center;justify-content:center;font-size:20px;">${u.emoji}</div>
+    <div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:14px;">${u.name}</div>
+    <div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${u.bio||''} · 📍${u.area||''}</div></div>
+    <div style="display:flex;gap:6px;">${actionsHTML}</div></div>`;
+}
+function smallBtn(label,onclick,primary){ return `<button class="btn ${primary?'btn-primary':'btn-ghost'}" style="width:auto;padding:7px 12px;font-size:12.5px;margin:0;" onclick="${onclick}">${label}</button>`; }
+function renderFriends(){
+  document.getElementById('reqCount').textContent=friendRequests.length?`（${friendRequests.length} 則待處理）`:'';
+  document.getElementById('friendReqBadge').textContent=friendRequests.length?`（${friendRequests.length} 則邀請）`:'';
+  const rq=document.getElementById('friendRequests');
+  rq.innerHTML=friendRequests.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">目前沒有好友邀請</div>';
+  friendRequests.forEach((r,i)=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(r.from,smallBtn('同意',`acceptRequest(${i})`,true)+smallBtn('拒絕',`rejectRequest(${i})`)+smallBtn('封鎖',`blockUser('${r.from.id}',${i})`))
+      +`<div style="background:var(--card-raised);border-radius:10px;padding:8px 12px;font-size:13px;margin:2px 0 8px 52px;">💬 ${r.message}</div>`;
+    rq.appendChild(div);
+  });
+  const fl=document.getElementById('friendList');
+  fl.innerHTML=friends.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">還沒有好友，搜尋暱稱加加看</div>';
+  friends.forEach(u=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,smallBtn('💬 私訊',`openDM('${u.id}')`,true)+smallBtn('檢舉',`openReportSheet('${u.id}','${u.name}')`)+smallBtn('封鎖',`blockUser('${u.id}')`));
+    fl.appendChild(div);
+  });
+  const bl=document.getElementById('blockedList');
+  bl.innerHTML=blockedUsers.length?'':'<div style="color:var(--muted);font-size:12.5px;padding:6px 0;">沒有封鎖任何人</div>';
+  blockedUsers.forEach(u=>{
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,smallBtn('解除封鎖',`unblockUser('${u.id}')`));
+    bl.appendChild(div);
+  });
+}
+function acceptRequest(i){ const r=friendRequests.splice(i,1)[0]; friends.push(r.from); saveFriends(); renderFriends(); toast(`已和 ${r.from.name} 成為好友 🎉`); }
+function rejectRequest(i){ const r=friendRequests.splice(i,1)[0]; saveFriends(); renderFriends(); toast(`已拒絕 ${r.from.name} 的邀請`); }
+function blockUser(id,reqIndex){
+  const u=DEMO_USERS.find(x=>x.id===id)||friends.find(x=>x.id===id); if(!u) return;
+  if(!confirm(`確定要封鎖 ${u.name} 嗎？封鎖後對方無法邀請你或傳訊息給你。`)) return;
+  friends=friends.filter(x=>x.id!==id);
+  if(reqIndex!=null) friendRequests.splice(reqIndex,1);
+  friendRequests=friendRequests.filter(r=>r.from.id!==id);
+  if(!blockedUsers.find(x=>x.id===id)) blockedUsers.push(u);
+  saveFriends(); renderFriends(); toast(`已封鎖 ${u.name} 🚫`);
+}
+function unblockUser(id){ blockedUsers=blockedUsers.filter(x=>x.id!==id); saveFriends(); renderFriends(); toast('已解除封鎖'); }
+document.getElementById('btnFriendSearch').onclick=()=>{
+  const q=document.getElementById('friendSearchInput').value.trim();
+  const box=document.getElementById('friendSearchResult'); box.innerHTML='';
+  if(!q){ toast('先輸入暱稱或 ID'); return; }
+  const found=DEMO_USERS.filter(u=>(u.name.includes(q)||u.id.includes(q))&&!blockedUsers.find(b=>b.id===u.id));
+  if(!found.length){ box.innerHTML='<div style="color:var(--muted);font-size:12.5px;">找不到這位使用者（示範資料可搜：阿凱、Leo、Mia、小陳、阿宇）</div>'; return; }
+  found.forEach(u=>{
+    const isFriend=friends.find(f=>f.id===u.id);
+    const div=document.createElement('div');
+    div.innerHTML=userRow(u,isFriend?smallBtn('💬 私訊',`openDM('${u.id}')`,true):smallBtn('＋ 加好友',`openInviteSheet('${u.id}')`,true));
+    box.appendChild(div);
+  });
+};
+function openInviteSheet(id){
+  const u=DEMO_USERS.find(x=>x.id===id);
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="text-align:center;font-size:40px;">${u.emoji}</div>
+    <div style="text-align:center;font-weight:700;font-size:16px;">邀請 ${u.name} 成為好友</div>
+    <div style="text-align:center;color:var(--muted);font-size:12.5px;margin:4px 0 12px;">${u.bio} · 📍${u.area}</div>
+    <div class="field-label">打一句話介紹自己（必填，對方會看到）</div>
+    <input type="text" id="inviteMsg" maxlength="60" placeholder="例如：嗨，我也常在中央公園打球，下次一起！">
+    <button class="btn btn-primary" id="btnSendInvite" disabled>送出好友邀請</button>
+    <div class="small-link" id="cancelInvite">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const input=document.getElementById('inviteMsg'), btn=document.getElementById('btnSendInvite');
+  input.addEventListener('input',()=>btn.disabled=input.value.trim().length<2);
+  document.getElementById('cancelInvite').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  btn.onclick=()=>{
+    document.getElementById('sheetOverlay').classList.remove('show');
+    toast(`好友邀請已送出給 ${u.name} 📮`);
+    // 示範：對方 4 秒後同意
+    setTimeout(()=>{ if(!friends.find(f=>f.id===u.id)&&!blockedUsers.find(b=>b.id===u.id)){ friends.push(u); saveFriends(); renderFriends(); toast(`${u.name} 同意了你的好友邀請 🎉`);} },4000);
+  };
+}
+function openDM(id){
+  currentDM=friends.find(f=>f.id===id)||DEMO_USERS.find(u=>u.id===id); if(!currentDM) return;
+  document.getElementById('dmTitle').textContent=`${currentDM.emoji} ${currentDM.name}`;
+  if(!dmThreads[id]) dmThreads[id]=[{from:'them',text:`嗨！我是${currentDM.name}，下次揪局記得找我 🙌`}];
+  renderDM(); goTo('s-dm');
+}
+function renderDM(){
+  const area=document.getElementById('dmArea'); area.innerHTML='';
+  (dmThreads[currentDM.id]||[]).forEach(m=>{
+    const div=document.createElement('div');
+    div.className='msg '+(m.from==='me'?'me':'');
+    div.innerHTML=`${m.from==='me'?'':`<div class="m-avatar-sm">${currentDM.emoji}</div>`}<div><div class="bubble-text">${m.text}</div></div>`;
+    area.appendChild(div);
+  });
+  area.scrollTop=area.scrollHeight;
+}
+function sendDM(){
+  const input=document.getElementById('dmInput'); const text=input.value.trim(); if(!text) return;
+  dmThreads[currentDM.id].push({from:'me',text}); input.value=''; saveFriends(); renderDM();
+  const replies=['好啊！什麼時候？','收到，我看看時間','讚喔，揪我一個','哈哈好，晚點回你','沒問題，我先把時間空下來'];
+  setTimeout(()=>{ dmThreads[currentDM.id].push({from:'them',text:replies[Math.floor(Math.random()*replies.length)]}); saveFriends(); if(document.getElementById('s-dm').classList.contains('active')) renderDM(); },1500);
+}
+document.getElementById('dmSendBtn').onclick=sendDM;
+document.getElementById('dmInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendDM();});
+document.getElementById('backFromDM').onclick=()=>{renderFriends();goTo('s-friends');};
+document.getElementById('dmBlockBtn').onclick=()=>{ blockUser(currentDM.id); renderFriends(); goTo('s-friends'); };
+document.getElementById('btnOpenFriends').onclick=()=>{renderFriends();goTo('s-friends');};
+document.getElementById('backFromFriends').onclick=()=>openMyProfile();
+loadFriends(); renderFriends();
+
+// ===== 檢舉 / 推播 / 隱私 / 安全（新增）=====
+let appNotifications=[], appReports=[];
+function saveSafety(){ try{localStorage.setItem('jiuju_notif',JSON.stringify(appNotifications));localStorage.setItem('jiuju_appReports',JSON.stringify(appReports));}catch(e){} }
+function loadSafety(){ try{appNotifications=JSON.parse(localStorage.getItem('jiuju_notif')||'[]');appReports=JSON.parse(localStorage.getItem('jiuju_appReports')||'[]');}catch(e){} }
+function pushNotif(title,body){
+  appNotifications.unshift({title,body,time:Date.now(),read:false}); saveSafety(); renderNotifBadge();
+  if('Notification' in window && Notification.permission==='granted'){ try{new Notification(title,{body});}catch(e){} }
+  toast(`🔔 ${title}`);
+}
+function renderNotifBadge(){ const n=appNotifications.filter(x=>!x.read).length; const b=document.getElementById('notifBadge'); if(b) b.style.display=n?'block':'none'; }
+function renderNotifList(){
+  const box=document.getElementById('notifList');
+  box.innerHTML=appNotifications.length?'':'<div style="color:var(--muted);font-size:13px;padding:12px 0;">目前沒有通知</div>';
+  appNotifications.forEach(n=>{
+    const d=document.createElement('div');
+    d.style.cssText='padding:10px 0;border-bottom:1px solid var(--line);'+(n.read?'opacity:.55;':'');
+    d.innerHTML=`<div style="font-weight:700;font-size:14px;">${n.title}</div><div style="font-size:13px;color:var(--muted);">${n.body}</div><div style="font-size:11px;color:var(--muted);">${new Date(n.time).toLocaleString('zh-TW')}</div>`;
+    box.appendChild(d);
+  });
+  appNotifications.forEach(n=>n.read=true); saveSafety(); renderNotifBadge();
+}
+document.getElementById('notifFromLobby').onclick=()=>{renderNotifList();goTo('s-appNotifications');};
+document.getElementById('backFromNotif').onclick=()=>{goTo('s-sportpick');renderSportGrid();};
+document.getElementById('clearNotif').onclick=()=>{appNotifications=[];saveSafety();renderNotifList();renderNotifBadge();};
+document.getElementById('btnEnablePush').onclick=async()=>{
+  if(!('Notification' in window)){toast('此瀏覽器不支援推播通知');return;}
+  const perm=await Notification.requestPermission();
+  if(perm==='granted'){pushNotif('推播通知已開啟','開賽提醒、好友邀請、私訊都會通知你');}
+  else toast('通知權限未開啟，可到瀏覽器設定調整');
+};
+// 檢舉
+function openReportSheet(userId,userName){
+  const sheet=document.getElementById('sheet');
+  const reasons=['騷擾或不當言論','詐騙或廣告','放鴿子／惡意缺席','冒用他人身分','其他'];
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">⚠️ 檢舉 ${userName}</div>
+    <div style="color:var(--muted);font-size:12.5px;margin:6px 0 12px;">檢舉內容會送交審核團隊，24 小時內處理。檢舉者身分不會透露給對方。</div>
+    <div class="chip-wrap" id="reportReasons">${reasons.map(r=>`<div class="chip" data-r="${r}">${r}</div>`).join('')}</div>
+    <input type="text" id="reportDetail" maxlength="100" placeholder="補充說明（選填）" style="margin-top:10px;">
+    <button class="btn btn-primary" id="btnSubmitReport" disabled>送出檢舉</button>
+    <div class="small-link" id="cancelReport">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  let reason='';
+  sheet.querySelectorAll('#reportReasons .chip').forEach(c=>c.onclick=()=>{sheet.querySelectorAll('#reportReasons .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');reason=c.dataset.r;document.getElementById('btnSubmitReport').disabled=false;});
+  document.getElementById('cancelReport').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('btnSubmitReport').onclick=()=>{
+    appReports.push({userId,userName,reason,detail:document.getElementById('reportDetail').value.trim(),time:Date.now(),status:'審核中'});
+    saveSafety(); document.getElementById('sheetOverlay').classList.remove('show');
+    toast('檢舉已送出，審核團隊會盡快處理 🙏');
+    pushNotif('檢舉已受理',`你檢舉 ${userName} 的案件已進入審核，結果會再通知你`);
+  };
+}
+document.getElementById('dmReportBtn').onclick=()=>openReportSheet(currentDM.id,currentDM.name);
+// 隱私政策與服務條款
+const LEGAL={
+ privacy:{title:'隱私政策',body:`<b>揪局隱私政策（草稿）</b><br><br>1. 蒐集資料：暱稱、頭像、運動項目、地區、活動紀錄、好友與訊息。定位資料僅在你同意時取得，用於顯示附近場地，不會出售給第三方。<br>2. 使用目的：媒合運動揪局、通知、稱號系統、安全審核。<br>3. 資料分享：你的公開檔案（暱稱、頭像、稱號）其他使用者看得到；私訊僅雙方可見；檢舉內容僅審核團隊可見。<br>4. 你的權利：可隨時在設定中修改資料、調整可見範圍、刪除帳號與所有資料。<br>5. 安全措施：傳輸加密、權限控管、定期備份。<br>6. 聯絡我們：support@jiuju.example（正式上架時更換）`},
+ terms:{title:'服務條款',body:`<b>揪局服務條款（草稿）</b><br><br>1. 使用者須年滿 18 歲。<br>2. 禁止騷擾、詐騙、冒用身分、廣告洗版。違規者將被警告、停權或永久封鎖。<br>3. 揪局僅提供媒合平台，實際活動由使用者自行負責。見面前請在公共場所、告知親友行程。<br>4. 放鴿子、惡意缺席將影響信用紀錄，嚴重者限制開房權限。<br>5. 平台有權審核檢舉內容並採取處置。<br>6. 條款更新時會在 App 內公告。`}
+};
+let legalReturn='s-login';
+function openLegal(kind){ document.getElementById('legalTitle').textContent=LEGAL[kind].title; document.getElementById('legalBody').innerHTML=LEGAL[kind].body; legalReturn=document.querySelector('.screen.active')?.id||'s-login'; goTo('s-legal'); }
+document.getElementById('openPrivacy').onclick=e=>{e.preventDefault();openLegal('privacy');};
+document.getElementById('openTerms').onclick=e=>{e.preventDefault();openLegal('terms');};
+document.getElementById('btnOpenPrivacy2').onclick=()=>openLegal('privacy');
+document.getElementById('btnOpenTerms2').onclick=()=>openLegal('terms');
+document.getElementById('backFromLegal').onclick=()=>goTo(legalReturn==='s-legal'?'s-sportpick':legalReturn);
+// 年齡驗證
+function checkAge(){ const ok=document.getElementById('ageCheck').checked; ['btnLine','btnApple'].forEach(id=>{const b=document.getElementById(id); b.disabled=!ok; b.style.opacity=ok?'1':'.45';}); }
+document.getElementById('ageCheck').addEventListener('change',checkAge); checkAge();
+// 緊急聯絡人
+profile.emergency=profile.emergency||{name:'',phone:''};
+document.getElementById('btnSaveEmergency').onclick=()=>{
+  profile.emergency={name:document.getElementById('emergencyName').value.trim(),phone:document.getElementById('emergencyPhone').value.trim()};
+  saveAll(); toast('緊急聯絡人已儲存 🆘');
+};
+const _openSettings=openSettings;
+openSettings=function(){ _openSettings(); document.getElementById('emergencyName').value=profile.emergency?.name||''; document.getElementById('emergencyPhone').value=profile.emergency?.phone||''; };
+// 加入房間前安全提醒
+const _joinRoom=typeof joinRoom==='function'?joinRoom:null;
+if(_joinRoom){ joinRoom=function(r){
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">🛡️ 見面安全提醒</div>
+    <div style="font-size:13.5px;line-height:1.9;margin:10px 0;">
+    ・在公共場所見面，第一次不要去私人空間<br>
+    ・告知親友你的行程${profile.emergency?.name?`（緊急聯絡人：${profile.emergency.name}）`:''}<br>
+    ・財物不離身，不先匯款給陌生人<br>
+    ・感覺不對勁，隨時可以離開並檢舉</div>
+    <button class="btn btn-primary" id="btnSafetyOk">我知道了，加入房間</button>
+    <div class="small-link" id="btnSafetyCancel">先不要</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  document.getElementById('btnSafetyCancel').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('btnSafetyOk').onclick=()=>{document.getElementById('sheetOverlay').classList.remove('show');_joinRoom(r);pushNotif('已加入房間',`你加入了「${r.name}」，開賽前會提醒你`);};
+};}
+loadSafety(); renderNotifBadge();
+
+// ===== 運動項目擴充 + 自訂新增（新增）=====
+const MORE_SPORTS=[
+ {key:'volleyball',name:'排球',emoji:'🏐'},{key:'tennis',name:'網球',emoji:'🎾'},
+ {key:'tabletennis',name:'桌球',emoji:'🏓'},{key:'badminton2',name:'匹克球',emoji:'🥒'},
+ {key:'baseball',name:'棒球',emoji:'⚾'},{key:'softball',name:'壘球',emoji:'🥎'},
+ {key:'golf',name:'高爾夫',emoji:'⛳'},{key:'swimming',name:'游泳',emoji:'🏊'},
+ {key:'cycling',name:'自行車',emoji:'🚴'},{key:'hiking',name:'登山健行',emoji:'🥾'},
+ {key:'climbing',name:'攀岩抱石',emoji:'🧗'},{key:'yoga',name:'瑜伽',emoji:'🧘'},
+ {key:'fitness',name:'健身重訓',emoji:'🏋️'},{key:'boxing',name:'拳擊格鬥',emoji:'🥊'},
+ {key:'skate',name:'直排輪滑板',emoji:'🛹'},{key:'frisbee',name:'飛盤',emoji:'🥏'},
+ {key:'dance',name:'舞蹈',emoji:'💃'},{key:'chess',name:'棋藝',emoji:'♟️'},
+ {key:'fishing',name:'釣魚',emoji:'🎣'},{key:'camping',name:'露營',emoji:'🏕️'},
+];
+let customSports=[];
+function saveCustomSports(){ try{localStorage.setItem('jiuju_custom_sports',JSON.stringify(customSports));}catch(e){} }
+function loadCustomSports(){ try{customSports=JSON.parse(localStorage.getItem('jiuju_custom_sports')||'[]');}catch(e){} }
+function allSports(){ return [...SPORTS,...MORE_SPORTS.filter(m=>!SPORTS.find(s=>s.key===m.key)),...customSports]; }
+const _renderSportGrid=renderSportGrid;
+renderSportGrid=function(){
+  const grid=document.getElementById('sportGrid'); grid.innerHTML='';
+  // 使用者選過的運動排前面
+  const mine=allSports().filter(s=>profile.sports.includes(s.key));
+  const rest=allSports().filter(s=>!profile.sports.includes(s.key));
+  [...mine,...rest].forEach(s=>{
+    const tile=document.createElement('div'); tile.className='sport-tile';
+    if(profile.sports.includes(s.key)) tile.style.border='1px solid #6ee7a0';
+    tile.innerHTML=`<span class="emoji">${s.emoji}</span><span class="name">${s.name}</span>`;
+    tile.onclick=()=>{ currentSport=s; rooms=[]; if(!VENUES[s.key]) VENUES[s.key]=[]; playZoom(); };
+    grid.appendChild(tile);
+  });
+  const add=document.createElement('div'); add.className='sport-tile'; add.style.border='1px dashed var(--line)';
+  add.innerHTML='<span class="emoji">➕</span><span class="name">自訂新增</span>';
+  add.onclick=openAddSportSheet; grid.appendChild(add);
+};
+function openAddSportSheet(){
+  const sheet=document.getElementById('sheet');
+  const emojis=['🏅','🎯','🏹','🎳','🏸','⚽','🏀','🎾','🏐','🏓','🥊','🧘','🚴','🏊','⛳','🎣','🛹','💃','♟️','🔥'];
+  let picked='🏅';
+  sheet.innerHTML=`<div class="sheet-handle"></div>
+    <div style="font-weight:700;font-size:16px;">➕ 新增運動項目</div>
+    <div style="color:var(--muted);font-size:12.5px;margin:6px 0 12px;">揪局不限制運動種類，你想揪什麼就新增什麼，新增後會出現在大廳和你的檔案選項裡。</div>
+    <div class="field-label">運動名稱</div>
+    <input type="text" id="customSportName" maxlength="10" placeholder="例如：匹克球、射箭、保齡球">
+    <div class="field-label">選一個圖示</div>
+    <div class="chip-wrap" id="customSportEmojis">${emojis.map(e=>`<div class="chip${e===picked?' selected':''}" data-e="${e}" style="font-size:18px;">${e}</div>`).join('')}</div>
+    <button class="btn btn-primary" id="btnAddSport" disabled>新增並開始揪局</button>
+    <div class="small-link" id="cancelAddSport">取消</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const input=document.getElementById('customSportName'), btn=document.getElementById('btnAddSport');
+  input.addEventListener('input',()=>btn.disabled=input.value.trim().length<1);
+  sheet.querySelectorAll('#customSportEmojis .chip').forEach(c=>c.onclick=()=>{sheet.querySelectorAll('#customSportEmojis .chip').forEach(x=>x.classList.remove('selected'));c.classList.add('selected');picked=c.dataset.e;});
+  document.getElementById('cancelAddSport').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  btn.onclick=()=>{
+    const name=input.value.trim();
+    if(allSports().find(s=>s.name===name)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name,emoji:picked,custom:true};
+    customSports.push(sport); saveCustomSports();
+    if(!profile.sports.includes(sport.key)){profile.sports.push(sport.key);saveAll();}
+    document.getElementById('sheetOverlay').classList.remove('show');
+    toast(`已新增「${name}」🎉`);
+    currentSport=sport; rooms=[]; VENUES[sport.key]=[]; playZoom();
+  };
+}
+document.getElementById('addCustomSport').onclick=openAddSportSheet;
+// 搜尋頁也支援全部運動+自訂
+const _pickCustomSport=pickCustomSport;
+pickCustomSport=function(name){
+  const existing=allSports().find(s=>s.name===name);
+  if(existing){ currentSport=existing; rooms=[]; if(!VENUES[existing.key])VENUES[existing.key]=[]; playZoom(); }
+  else { toast(`「${name}」還不在清單，幫你新增`); const sport={key:'custom_'+Date.now(),name,emoji:'🏅',custom:true}; customSports.push(sport); saveCustomSports(); currentSport=sport; rooms=[]; VENUES[sport.key]=[]; playZoom(); }
+};
+loadCustomSports();
+
+// ===== 檔案設定頁運動項目擴充（新增）=====
+renderSportChipsSetup=function(){
+  const wrap=document.getElementById('sportChips'); wrap.innerHTML='';
+  allSports().forEach(s=>{
+    const chip=document.createElement('div');
+    chip.className='chip'+(profile.sports.includes(s.key)?' selected':'');
+    chip.textContent=`${s.emoji} ${s.name}`;
+    chip.onclick=()=>{
+      chip.classList.toggle('selected');
+      if(chip.classList.contains('selected')){ if(!profile.sports.includes(s.key)) profile.sports.push(s.key); }
+      else profile.sports=profile.sports.filter(k=>k!==s.key);
+      checkProfileReady();
+    };
+    wrap.appendChild(chip);
+  });
+  const add=document.createElement('div'); add.className='chip'; add.style.borderStyle='dashed';
+  add.textContent='➕ 自訂新增';
+  add.onclick=()=>{
+    const name=prompt('輸入你想新增的運動名稱（例如：射箭、保齡球）');
+    if(!name||!name.trim()) return;
+    const n=name.trim();
+    if(allSports().find(s=>s.name===n)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name:n,emoji:'🏅',custom:true};
+    customSports.push(sport); saveCustomSports();
+    profile.sports.push(sport.key);
+    renderSportChipsSetup(); checkProfileReady();
+    toast(`已新增「${n}」並選取 🎉`);
+  };
+  wrap.appendChild(add);
+};
+// 編輯個人資訊頁的運動選項也同步擴充
+renderEditSports=function(){
+  const wrap=document.getElementById('editSportChips'); wrap.innerHTML='';
+  allSports().forEach(s=>{
+    const c=document.createElement('div'); c.className='chip'+(profileEditState.sports.includes(s.key)?' selected':''); c.textContent=`${s.emoji} ${s.name}`;
+    c.onclick=()=>{ if(profileEditState.sports.includes(s.key)) profileEditState.sports=profileEditState.sports.filter(k=>k!==s.key); else profileEditState.sports.push(s.key); renderEditSports(); checkEditValid(); };
+    wrap.appendChild(c);
+  });
+  const add=document.createElement('div'); add.className='chip'; add.style.borderStyle='dashed'; add.textContent='➕ 自訂新增';
+  add.onclick=()=>{
+    const name=prompt('輸入你想新增的運動名稱');
+    if(!name||!name.trim()) return;
+    const n=name.trim();
+    if(allSports().find(s=>s.name===n)){toast('這個運動已經在清單裡了');return;}
+    const sport={key:'custom_'+Date.now(),name:n,emoji:'🏅',custom:true};
+    customSports.push(sport); saveCustomSports(); profileEditState.sports.push(sport.key);
+    renderEditSports(); checkEditValid(); toast(`已新增「${n}」🎉`);
+  };
+  wrap.appendChild(add);
+};
+
+// ===== 新增地點修復（新增）=====
+let customVenues={};
+function saveCustomVenues(){try{localStorage.setItem('jiuju_custom_venues',JSON.stringify(customVenues));}catch(e){}}
+function loadCustomVenues(){try{customVenues=JSON.parse(localStorage.getItem('jiuju_custom_venues')||'{}');
+  Object.entries(customVenues).forEach(([k,list])=>{ if(!VENUES[k])VENUES[k]=[]; list.forEach(v=>{if(!VENUES[k].find(x=>x.name===v.name))VENUES[k].push(v);}); });
+}catch(e){}}
+document.getElementById('addVenueBtn').onclick=()=>{
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`
+    <div class="sheet-handle"></div>
+    <h1>新增地點</h1>
+    <p class="sub">搜尋既有地點，或直接輸入名稱手動新增。新增後會出現在地圖和場地清單。</p>
+    <input type="text" id="placeSearch" placeholder="輸入地點名稱，例如：翠亨公園、某某國小球場">
+    <div id="placeResults" style="margin-top:10px;"></div>
+    <div class="small-link" id="closePlaceSheet">關閉</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  document.getElementById('closePlaceSheet').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  const input=document.getElementById('placeSearch'), results=document.getElementById('placeResults');
+  input.addEventListener('input',()=>{
+    const q=input.value.trim(); results.innerHTML=''; if(!q) return;
+    MOCK_GOOGLE_PLACES.filter(p=>p.includes(q)).forEach(p=>{
+      const row=document.createElement('div');
+      row.style.cssText='padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;font-size:13.5px;background:var(--card-raised);';
+      row.innerHTML=`📍 ${p} <span style="color:var(--muted);font-size:11px;">· 既有地點資料</span>`;
+      row.onclick=()=>openAddVenueDetailForm(p); results.appendChild(row);
+    });
+    const manual=document.createElement('div');
+    manual.style.cssText='padding:10px 12px;border:1px dashed #6ee7a0;border-radius:10px;margin-bottom:8px;cursor:pointer;font-size:13.5px;background:var(--card-raised);';
+    manual.innerHTML=`➕ 直接新增「${q}」<span style="color:var(--muted);font-size:11px;"> · 手動建立新地點</span>`;
+    manual.onclick=()=>openAddVenueDetailForm(q); results.appendChild(manual);
+  });
+};
+function openAddVenueDetailForm(placeName){
+  const sheet=document.getElementById('sheet');
+  sheet.innerHTML=`
+    <div class="sheet-handle"></div>
+    <h1>📍 ${placeName}</h1>
+    <p class="sub">補充資訊讓其他球友知道這裡能不能打 ${currentSport.name}。位置會先放在地圖目前中心，你可以先把地圖移到正確位置再新增。</p>
+    <input type="text" id="hoursInput" placeholder="開放時間，例如：全天開放" style="margin-bottom:10px;">
+    <input type="text" id="feeInput" placeholder="收費標準，例如：免費" style="margin-bottom:10px;">
+    <input type="text" id="venueNoteInput" placeholder="備註（選填），例如：有飲水機、晚上有燈">
+    <button class="btn btn-primary" id="submitVenue">送出，加入場地清單</button>
+    <div class="small-link" id="cancelVenue">取消</div>`;
+  document.getElementById('cancelVenue').onclick=()=>document.getElementById('sheetOverlay').classList.remove('show');
+  document.getElementById('submitVenue').onclick=()=>{
+    const hours=document.getElementById('hoursInput').value.trim()||'待補充';
+    const fee=document.getElementById('feeInput').value.trim()||'待補充';
+    const note=document.getElementById('venueNoteInput').value.trim();
+    const key=currentSport.key; if(!VENUES[key])VENUES[key]=[];
+    if(VENUES[key].find(v=>v.name===placeName)){toast('這個地點已經在清單裡了');return;}
+    let lat=22.63,lng=120.30;
+    if(userPos){lat=userPos[0];lng=userPos[1];}
+    else if(leafletMap){const c=leafletMap.getCenter();lat=c.lat;lng=c.lng;}
+    const venue={name:placeName,lat,lng,status:'quiet',rooms:0,hours,fee,note,custom:true};
+    VENUES[key].push(venue);
+    if(!customVenues[key])customVenues[key]=[]; customVenues[key].push(venue); saveCustomVenues();
+    document.getElementById('sheetOverlay').classList.remove('show');
+    renderMap(); toast(`已新增地點「${placeName}」📍`);
+  };
+}
+loadCustomVenues();
+
+// ===== 圖層圖例 + 房間頭像修復（新增）=====
+const LAYERS=[
+ {n:1,label:'帳號',icon:'👤',screens:['s-login','s-profile']},
+ {n:2,label:'選運動·地圖',icon:'🗺️',screens:['s-sportpick','s-sportsearch','s-zoom','s-map']},
+ {n:3,label:'房間',icon:'🚪',screens:['s-roomlist','s-create','s-roomsettings','s-waiting']},
+ {n:4,label:'聊天',icon:'💬',screens:['s-chat']},
+ {n:5,label:'賽後·檔案',icon:'🏅',screens:['s-attendance','s-poststats','s-titlevote','s-record','s-myprofile','s-editprofile','s-settings','s-friends','s-dm','s-notifications','s-legal']},
+];
+function currentLayer(){ const a=document.querySelector('.screen.active'); if(!a) return 1; const l=LAYERS.find(x=>x.screens.includes(a.id)); return l?l.n:1; }
+function renderLayerLegend(){
+  const cur=currentLayer(); const box=document.getElementById('layerLegend'); if(!box) return;
+  box.innerHTML=LAYERS.map(l=>{
+    const active=l.n===cur, done=l.n<cur;
+    return `<div style="flex:1;text-align:center;padding:6px 2px;border-radius:10px;font-size:11px;line-height:1.35;
+      background:${active?'#6ee7a0':done?'var(--card-raised)':'transparent'};
+      color:${active?'#10231a':done?'var(--text)':'var(--muted)'};
+      border:1px solid ${active?'#6ee7a0':'var(--line)'};font-weight:${active?'700':'400'};">
+      ${l.icon} 第${l.n}層<br>${l.label}</div>`;
+  }).join('<div style="align-self:center;color:var(--muted);font-size:11px;">›</div>');
+}
+const _goTo2=goTo;
+goTo=function(id){ _goTo2(id); renderLayerLegend(); };
+setInterval(renderLayerLegend,1000); renderLayerLegend();
+// 房間成員頭像：新運動沒有 figure 時用 emoji，自己顯示個人頭像
+const _renderLobby=renderLobby;
+renderLobby=function(){
+  _renderLobby();
+  const grid=document.getElementById('lobbyGrid');
+  [...grid.children].forEach((slot,i)=>{
+    const m=members[i]; if(!m) return;
+    const fig=slot.querySelector('.char-figure'); if(!fig) return;
+    if(m.role==='me'||m.id==='me'||m.name===(profile.nickname||'你')){
+      fig.innerHTML=profile.avatarImg?`<img src="${profile.avatarImg}" style="width:52px;height:52px;border-radius:50%;object-fit:cover;">`:`<span style="font-size:40px;">${profile.avatarEmoji||'🙂'}</span>`;
+    }else{
+      fig.innerHTML=`<span style="font-size:40px;">${(currentSport&&currentSport.figure)||(currentSport&&currentSport.emoji)||'🏅'}</span>`;
+    }
+  });
+};
 </script>
 </body>
 </html>
